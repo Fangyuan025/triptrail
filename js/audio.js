@@ -138,15 +138,15 @@ async function decodeFile(blob) {
 export const canDecode = blob => decodeFile(blob).then(() => true, () => false);
 
 const memo = new Map();
-// The finished soundtrack for a film of `ms`, or null when silent.
-export async function soundtrack({ music, volume }, file, ms) {
-  if (music === 'none' || (music === 'file' && !file?.blob) || volume <= 0) return null;
-  const dur = ms / 1000, key = `${music}|${dur.toFixed(2)}|${volume}`;
+// The finished soundtrack for a film of `ms` at full volume, or null when silent.
+export async function soundtrack({ music }, file, ms) {
+  if (music === 'none' || (music === 'file' && !file?.blob)) return null;
+  const dur = ms / 1000, key = `${music}|${dur.toFixed(2)}`;
   const old = memo.get(key);
   if (old && old.blob === (music === 'file' ? file.blob : null)) return old.buf;
   const src = music === 'file' ? await decodeFile(file.blob) : await compose(music, dur);
   // built-in scores are levelled to the same loudness; uploads stay as mastered
-  let gain = volume;
+  let gain = 1;
   if (music !== 'file') {
     let peak = 0;
     for (let c = 0; c < src.numberOfChannels; c++) for (const v of src.getChannelData(c)) if (v > peak) peak = v; else if (-v > peak) peak = -v;
@@ -163,14 +163,21 @@ export async function soundtrack({ music, volume }, file, ms) {
 }
 
 /* ---- playback ---- */
-let live = null, playing = null;
+let live = null, playing = null, knob = null;
 export const audioContext = () => (live ||= new AudioContext({ sampleRate: RATE }));
-export function playBuffer(buf, offsetMs = 0, onEnd) {
+export function playBuffer(buf, offsetMs = 0, onEnd, volume = 1) {
   stopBuffer();
   if (!buf || offsetMs / 1000 >= buf.duration) return;
   const ctx = audioContext(); ctx.resume();
-  const node = ctx.createBufferSource(); node.buffer = buf; node.connect(ctx.destination);
+  const node = ctx.createBufferSource(); node.buffer = buf;
+  const g = ctx.createGain(); g.gain.setValueAtTime(offsetMs ? 0 : volume, ctx.currentTime); if (offsetMs) g.gain.setTargetAtTime(volume, ctx.currentTime, 0.012);
+  node.connect(g).connect(ctx.destination); knob = g;
   node.onended = () => { if (playing === node) { playing = null; onEnd?.(); } };
   node.start(0, offsetMs / 1000); playing = node;
 }
-export function stopBuffer() { const n = playing; playing = null; if (n) { try { n.stop(); } catch { /* already ended */ } } }
+// fades over a few milliseconds: cutting a waveform short is heard as a click
+export function stopBuffer() {
+  const n = playing, g = knob; playing = knob = null; if (!n) return;
+  try { g.gain.cancelScheduledValues(live.currentTime); g.gain.setTargetAtTime(0, live.currentTime, 0.012); n.stop(live.currentTime + 0.08); } catch { /* already ended */ }
+}
+export function setVolume(v) { if (knob) knob.gain.setTargetAtTime(v, live.currentTime, 0.02); }

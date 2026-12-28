@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import * as geo from '../js/geo.js';
 import * as model from '../js/model.js';
 import { clusterPhotos, readExif } from '../js/importers.js';
-import { STRINGS } from '../js/strings.js';
+import { toHSV, toHex } from '../js/color.js';
+import { rankPlaces } from '../js/places.js';
+import { labelSides } from '../js/scene.js';
+import { STRINGS, t } from '../js/strings.js';
 import { balanceLines, wrapLines } from '../js/text.js';
 import { fileSlug, timecode, titleFromFile } from '../js/util.js';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -218,4 +221,30 @@ test('ships leave the lane at its closest point to port, at sea and across the d
   const round = [[2, 0], [2, 9], [-4, 9], [-4, 0]];
   assert.deepEqual(geo.leaveLane(round, [0, 0]), round);
   assert.deepEqual(geo.leaveLane([[178, 0], [-178, 0]], [180, 1]).at(-1).map(Math.abs), [180, 0]);
+});
+
+test('search puts places people mean first, and keeps ties in order', () => {
+  const f = (name, osm_value, osm_key = 'place') => ({ properties: { name, osm_value, osm_key } });
+  const order = list => rankPlaces(list).map(x => x.properties.name).join();
+  assert.equal(order([f('Flower', 'locality'), f('Florida', 'state'), f('Floru', 'suburb'), f('Florence', 'city')]).split(',').slice(0, 2).sort().join(), 'Florence,Florida');
+  assert.equal(order([f('Par', 'village'), f('Paris', 'city')]), 'Paris,Par');
+  assert.equal(order([f('Rue de Rome', 'residential', 'highway'), f('Rome', 'city')]), 'Rome,Rue de Rome');
+  assert.equal(order([f('A', 'city'), f('B', 'city')]), 'A,B');
+});
+
+test('wording follows the number', () => {
+  assert.equal(t('cleared', { n: 1 }), 'Removed 1 stop'); assert.equal(t('cleared', { n: 4 }), 'Removed 4 stops');
+  assert.equal(t('photos_built', { n: 1, p: 1 }), 'Built 1 stop from 1 photo');
+});
+
+test('colours survive the picker both ways', () => {
+  for (const hex of ['#ff5a3c', '#37a7d8', '#58c27d', '#000000', '#ffffff', '#8d7bf0', '#7f7f7f']) assert.equal(toHex(toHSV(hex)), hex);
+});
+
+test('names keep off the route and off each other', () => {
+  const tl = { stops: [{}, {}] }, along = dir => Array.from({ length: 14 }, (_, i) => [100 + dir * (10 + i * 7), 100]);
+  const far = [[100, 100], [900, 500]], none = { at: [900, 500], near: [] };
+  assert.equal(labelSides(tl, far, [{ at: [100, 100], near: along(1) }, none])[0], 'left');
+  assert.equal(labelSides(tl, far, [{ at: [100, 100], near: along(-1) }, none])[0], 'right');
+  assert.deepEqual(labelSides(tl, [[100, 100], [160, 104]]), ['left', 'right']);
 });

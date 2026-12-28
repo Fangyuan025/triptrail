@@ -2,16 +2,17 @@
    fixed design size, and plays, scrubs or steps it. */
 import { S, emit, on } from './store.js';
 import { ASPECTS } from './model.js';
-import { buildTimeline, chapterTimes, frameAt } from './timeline.js';
-import { drawScene, drawSpace, labelSides, loadFonts } from './scene.js';
+import { buildTimeline, chapterTimes, frameAt, nearRoute } from './timeline.js';
+import { drawScene, drawSpace, labelBoxes, labelSides, loadFonts } from './scene.js';
 import { legsNow, traceAll } from './routing.js';
 import { countryAt, countryName, loadCountries, visited } from './countries.js';
 import { preloadIcons } from './icons.js';
 import { clamp } from './util.js';
 import * as M from './map.js';
 import * as audio from './audio.js';
+import { glide, still } from './motion.js';
 
-export const P = { on: false, playing: false, busy: false, exporting: false, t: 0, tl: null };
+export const P = { on: false, playing: false, held: false, busy: false, exporting: false, t: 0, tl: null };
 let raf = 0, clock = 0, track = null, sides = null, quality = 1, gen = 0;
 
 /* ---- the timeline, always available so the dock can show it ---- */
@@ -28,7 +29,8 @@ async function measureGround() {
 
 /* ---- stage geometry ---- */
 const out = () => document.getElementById('output');
-export function layout() {
+// `quick` skips the costly part (choosing a render size) while things are moving.
+export function layout(quick = false) {
   const area = document.getElementById('stage-area'), stage = document.getElementById('stage');
   const [w, h] = ASPECTS[S.settings.aspect];
   if (area.clientWidth < 2 || area.clientHeight < 2) return;       // a zero-size map cannot be laid out
@@ -42,8 +44,16 @@ export function layout() {
     stage.style.cssText = `width:${w}px;height:${h}px;top:${y}px;transform:translate(-50%,-50%) scale(${k});--k:${1 / k}`;
     P.scale = k;
   } else stage.style.cssText = '';
+  if (P.on && quick) return;
   M.map?.resize();
-  if (P.on && !P.exporting) { setQuality(); paint(); }
+  if (P.on && !P.exporting) { setQuality(); paint(); } else if (!P.on) M.map?.redraw();       // resizing blanks the canvas: fill it at once
+}
+// The view as it is now stays on screen and melts into whatever comes next.
+export function dissolve(ms = 320) {
+  if (P.exporting || !M.isReady()) return;
+  M.map.redraw();
+  const lift = still([document.getElementById('space'), M.map.getCanvas(), out()], document.getElementById('stage-area'), { cls: 'still over' });
+  requestAnimationFrame(() => requestAnimationFrame(() => lift(ms)));
 }
 function setQuality() {
   const [w] = ASPECTS[S.settings.aspect], r = clamp((devicePixelRatio || 1) * P.scale, 0.8, 1.6) * quality;
@@ -102,11 +112,16 @@ async function prepare(status) {
 }
 function load() {
   M.setTrail(P.tl.trail.coords); M.refreshCountries(); M.setReveal(0, true);
-  M.setCam(P.tl.overview); sides = labelSides(P.tl, (lng, lat) => M.project(lng, lat));
+  M.setCam(P.tl.overview); const wide = P.tl.stops.map(s => M.project(s.lng, s.lat));
+  // which way the route runs on screen while each stop is in view
+  const routes = P.tl.places.map(p => { M.setCam(frameAt(P.tl, p.start + 1).cam); const s = P.tl.stops[p.stop]; return { at: M.project(s.lng, s.lat), near: nearRoute(P.tl, p.stop).map(c => M.project(...c)) }; });
+  sides = labelSides(P.tl, wide, routes);
+  M.guard(labelBoxes(P.tl, sides, S.settings));
 }
 export async function enter(t = 0, status) {
   if (!await prepare(status)) { emit('player'); return false; }
   const fresh = !P.on;
+  if (fresh) dissolve();
   P.on = true; P.t = clamp(t, 0, P.tl.total);
   M.setMode(true);
   if (fresh) { quality = 1; M.map.on('render', onIdleRender); }
@@ -116,7 +131,7 @@ export async function enter(t = 0, status) {
 }
 export function exit() {
   if (!P.on) return;
-  gen++; pause();
+  gen++; pause(); dissolve();
   P.on = false; P.busy = false; P.t = 0;
   M.map.off('render', onIdleRender);
   out().getContext('2d').clearRect(0, 0, out().width, out().height);
@@ -125,6 +140,19 @@ export function exit() {
   emit('player');
 }
 
+// Something about the look changed but the trip and the map did not: carry on
+// from the same moment without stopping. `cut` melts from the old framing.
+export function refresh(cut) {
+  if (!P.on || P.exporting) return;
+  if (P.busy || !M.isReady()) return void rebuild();
+  if (cut) dissolve(260);
+  const was = P.tl.total;
+  if (!plan()) return exit();
+  P.t = clamp(P.t * P.tl.total / was, 0, P.tl.total);
+  if (cut) { layout(); load(); } else M.guard(labelBoxes(P.tl, sides, S.settings));
+  if (P.playing && Math.abs(P.tl.total - was) > 1 && track) return void rebuild();        // the music has to fit the new length
+  paint(); emit('player');
+}
 // settings or stops changed while a session is open: rebuild at the same spot
 export async function rebuild(fromStart) {
   if (!P.on || P.exporting) return;
@@ -144,15 +172,17 @@ export async function play(status) {
   if (!P.on && !await enter(0, status)) return;
   if (P.t >= P.tl.total - 30) { P.t = 0; paint(); }
   const token = gen;
-  P.busy = true; emit('player');
+  P.busy = true; starting = token; emit('player');
   status?.('prep_map');
   await Promise.all([M.prefetch(cams(P.t, P.t + 5000, 350), 2600), musicReady(status)]);
-  P.busy = false;
-  if (token !== gen || !P.on) { emit('player'); return; }
-  P.playing = true; clock = performance.now(); slow = 0; frames = 0;
-  audio.playBuffer(track, P.t);
+  if (token !== gen || !P.on) return;
+  P.busy = false; starting = -1;
+  P.playing = true; P.held = false; clock = performance.now(); slow = 0; frames = 0;
+  sound();
   raf = requestAnimationFrame(tick); emit('player');
 }
+const sound = () => audio.playBuffer(track, P.t, null, S.settings.volume);
+let starting = -1;      // the load that is about to start playing, by its `gen`
 async function musicReady(status) {
   if (S.settings.music !== 'none') status?.('prep_music');
   try { track = await audio.soundtrack(S.settings, S.music, P.tl.total); } catch (e) { console.warn('soundtrack:', e); track = null; }
@@ -165,8 +195,9 @@ let slow = 0, frames = 0, ahead = 0;
 function tick(now) {
   if (!P.playing) return;
   const dt = now - clock; clock = now;
+  if (P.held) { raf = requestAnimationFrame(tick); return; }
   // after a long stall (tab switch, tile burst) resume from here, not later
-  if (dt > 250) audio.playBuffer(track, P.t); else P.t += dt;
+  if (dt > 250) sound(); else P.t += dt;
   if (P.t >= P.tl.total) { P.t = P.tl.total; paint(); pause(); emit('ended'); return; }
   paint(); emit('time');
   if (now - ahead > 700) { ahead = now; M.prefetch(cams(P.t + 2500, P.t + 8000, 450), 0); }
@@ -176,16 +207,36 @@ function tick(now) {
 }
 export function pause() {
   if (!P.playing) return;
-  P.playing = false; cancelAnimationFrame(raf); audio.stopBuffer(); emit('player');
+  P.playing = P.held = false; cancelAnimationFrame(raf); audio.stopBuffer(); emit('player');
 }
-export const toggle = status => (P.playing ? pause() : play(status));
+export function toggle(status) {
+  if (P.playing) return pause();
+  if (P.busy && starting === gen) { gen++; P.busy = false; return emit('player'); }      // pressed again while still loading: never mind
+  return play(status);
+}
+// A hand on the film strip: time stands still until it lets go.
+export function hold() { if (P.playing) { P.held = true; audio.stopBuffer(); } }
+export function release() { if (P.playing && P.held) { P.held = false; clock = performance.now(); sound(); } }
 export async function seek(t, status) {
   if (P.exporting || P.busy) return;
   if (!P.on) return void await enter(t, status);
   P.t = clamp(t, 0, P.tl.total); paint(); emit('time');
-  if (P.playing) audio.playBuffer(track, P.t);
+  if (P.playing && !P.held) sound();
 }
 export const chapters = () => (P.tl ? chapterTimes(P.tl) : []);
 
 on('style', () => { if (P.on && !P.exporting && !P.busy) { M.setMode(true); load(); paint(); } });
 export const camAt = t => frameAt(P.tl, t).cam;
+
+// a click on the picture plays or pauses, with a brief sign of which it was
+export function initStage(status, sign) {
+  const area = document.getElementById('stage-area'), stage = document.getElementById('stage'), pulse = document.getElementById('pulse');
+  stage.addEventListener('click', () => {
+    if (!P.on || P.exporting) return;
+    pulse.innerHTML = sign(!P.playing);
+    const a = area.getBoundingClientRect(), r = stage.getBoundingClientRect();
+    pulse.style.left = `${r.left - a.left + r.width / 2}px`; pulse.style.top = `${r.top - a.top + r.height / 2}px`;
+    glide(pulse, [{ opacity: 0.95, transform: 'translate(-50%, -50%) scale(.8)' }, { opacity: 0, transform: 'translate(-50%, -50%) scale(1.3)' }], 520);
+    toggle(status);
+  });
+}

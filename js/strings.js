@@ -1,4 +1,5 @@
-// Every piece of interface text. {n} and friends are filled in by t().
+// Every piece of interface text. {n} is filled in by t(), {n:stop|stops} picks
+// the singular or the plural.
 export const STRINGS = {
 
   tab_trip: 'Trip', tab_look: 'Look', tab_video: 'Video',
@@ -28,7 +29,7 @@ export const STRINGS = {
   on_screen: 'On screen', labels: 'Stop names', counter: 'Distance counter', countries: 'Light up countries',
   stats: 'Closing summary', glow: 'Route glow',
   lettering: 'Lettering', face_modern: 'Modern', face_editorial: 'Editorial', face_expedition: 'Expedition',
-  accent: 'Accent', custom_color: 'Custom color', pace: 'Pace', pace_slow: 'Cinematic', pace_fast: 'Snappy',
+  accent: 'Accent', custom_color: 'Custom color', hue: 'Hue', shade: 'Shade', hex: 'Hex code', pace: 'Pace', pace_slow: 'Cinematic', pace_fast: 'Snappy',
   units: 'Units', km: 'km', mi: 'mi',
 
   output: 'Output', frame: 'Frame', resolution: 'Resolution', fps: 'Frame rate', format: 'Format',
@@ -42,8 +43,9 @@ export const STRINGS = {
 
   export_video: 'Export video', share: 'Share', undo: 'Undo', redo: 'Redo', toggle_panel: 'Toggle panel',
   help: 'Shortcuts', play: 'Play', pause: 'Pause', back_to_edit: 'Back to editing',
+  on_the_way: '{mode} to {name}', opening: 'Opening', closing: 'Closing',
   timeline: 'Timeline', my_trips: 'My trips', new_trip: 'New trip', samples: 'Samples', untitled: 'Untitled trip',
-  n_stops: '{n} stops', delete_trip: 'Delete trip',
+  n_stops: '{n} {n:stop|stops}', delete_trip: 'Delete trip',
 
   saved: 'Saved on this device', saving: 'Saving…', save_off: 'Not saved: storage is blocked',
   prep_routes: 'Finding routes {a}/{b}', prep_map: 'Loading the map', prep_music: 'Preparing the soundtrack',
@@ -53,19 +55,18 @@ export const STRINGS = {
   export_fail: 'The export stopped: {e}', export_cancel: 'Export cancelled',
 
   style_failed: 'That map could not be reached, so satellite is back',
-  play: 'Play (Space)', pause: 'Pause (Space)',
   need_two: 'Add at least two stops first',
   link_copied: 'Link copied. Photos stay on this device.',
   link_dialog: 'Copy this link', link_note: 'The whole trip is inside the link itself. Photos and music are not included.', copy: 'Copy',
   opened_shared: 'Opened a shared trip. Yours are still in the trips menu.', bad_link: 'That link could not be read',
-  opened_file: 'Opened {name}: {n} stops', bad_file: 'That file could not be read', no_points: 'No places in that file',
+  opened_file: 'Opened {name}: {n} {n:stop|stops}', bad_file: 'That file could not be read', no_points: 'No places in that file',
   file_saved: 'Trip file saved. Import it any time to continue.',
-  cleared: 'Removed {n} stops', trip_deleted: 'Trip deleted',
-  photos_reading: 'Reading photos {a}/{b}', photos_built: 'Built {n} stops from {p} photos',
+  cleared: 'Removed {n} {n:stop|stops}', removed: 'Removed {name}', trip_deleted: 'Trip deleted',
+  photos_reading: 'Reading photos {a}/{b}', photos_built: 'Built {n} {n:stop|stops} from {p} {p:photo|photos}',
   photos_skipped: '{n} without location skipped', photos_nogps: 'None of those photos carry a location',
-  photo_bad: 'That image could not be opened', photo_max: 'Up to {n} photos per stop',
+  photo_bad: 'That image could not be opened', photo_max: 'Up to {n} photos per stop', clear_search: 'Clear',
   geocoding: 'Looking up {name}', not_found: 'Couldn’t find “{name}”', need_two_places: 'Name at least two places',
-  built_text: 'Built {n} stops', music_bad: 'That audio file could not be decoded', drop_here: 'Drop photos, a trip file or music',
+  built_text: 'Built {n} {n:stop|stops}', music_bad: 'That audio file could not be decoded', drop_here: 'Drop photos, a trip file or music',
 
   s_stops: 'stops', s_countries: 'countries', s_country: 'country',
   m_plane: 'Plane', m_car: 'Car', m_train: 'Train', m_bus: 'Bus', m_boat: 'Ferry', m_bike: 'Bike', m_walk: 'Walk',
@@ -77,12 +78,13 @@ export const STRINGS = {
 
 export function t(key, vars) {
   const s = STRINGS[key] ?? key;
-  return vars ? s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '') : s;
+  return vars ? s.replace(/\{(\w+)(?::([^|}]*)\|([^}]*))?\}/g, (_, k, one, many) => (many === undefined ? vars[k] ?? '' : vars[k] === 1 ? one : many)) : s;
 }
 
-// data-t sets text; data-t-ph sets the placeholder, data-t-title the tooltip
+// data-t sets text; data-t-ph sets the placeholder, data-t-title the tooltip and name
 export function fillText() {
   for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t);
   for (const el of document.querySelectorAll('[data-t-ph]')) el.placeholder = t(el.dataset.tPh);
-  for (const el of document.querySelectorAll('[data-t-title]')) { el.title = t(el.dataset.tTitle); el.setAttribute('aria-label', el.title); }
+  for (const el of document.querySelectorAll('[data-t-name]')) el.setAttribute('aria-label', t(el.dataset.tName));
+  for (const el of document.querySelectorAll('[data-t-title]')) { el.dataset.tip = t(el.dataset.tTitle); el.setAttribute('aria-label', el.dataset.tip); }
 }

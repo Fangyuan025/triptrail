@@ -2,8 +2,8 @@
 // the length and rhythm of the film are visible while editing; dragging along
 // it scrubs the film.
 import { $, clamp, esc, timecode } from './util.js';
-import { S, on } from './store.js';
-import { P, chapters, plan, seek, toggle } from './player.js';
+import { S, emit, on } from './store.js';
+import { P, chapters, hold, plan, release, seek, toggle } from './player.js';
 import { svgIcon } from './icons.js';
 import { t } from './strings.js';
 import { status } from './menu.js';
@@ -19,15 +19,15 @@ export function renderStrip() {
   syncEstimate();
   if (!tl) { cells.innerHTML = names.innerHTML = ''; return sync(); }
   width = $('#strip').clientWidth;
-  const pct = v => (v / tl.total * 100).toFixed(3), cell = (a, b, cls, html = '', style = '') => `<div class="cell ${cls}" style="left:${pct(a)}%;width:${pct(b - a)}%;${style}">${html}</div>`;
+  const pct = v => (v / tl.total * 100).toFixed(3), cell = (a, b, cls, html = '', style = '', link = '') => `<div class="cell ${cls}" ${link} style="left:${pct(a)}%;width:${pct(b - a)}%;${style}">${html}</div>`;
   const px = (a, b) => (b - a) / tl.total * width;
   let html = cell(0, tl.places[0].start, 'edge');
   tl.places.forEach((p, i) => {
     const end = tl.captions[i]?.start ?? p.end, photo = S.stops[p.stop]?.photos[0];
-    html += cell(p.start, end, 'stop-cell', '', photo ? `background-image:url(${photo.url})` : '');
+    html += cell(p.start, end, 'stop-cell', '', photo ? `background-image:url(${photo.url})` : '', `data-stop="${S.stops[p.stop]?.id}"`);
     const c = tl.captions[i]; if (!c) return;
     const leg = tl.legs[c.leg], next = tl.places[i + 1].start, room = px(c.start, next), d = distance(leg.km, S.settings.units);
-    html += cell(c.start, next, 'leg-cell', (room > 22 ? svgIcon(leg.mode) : '') + (room > 86 ? `<small>${d.n} ${d.u}</small>` : ''));
+    html += cell(c.start, next, 'leg-cell', (room > 22 ? svgIcon(leg.mode) : '') + (room > 86 ? `<small>${d.n} ${d.u}</small>` : ''), '', `data-leg="${S.stops[tl.places[i + 1].stop]?.id}"`);
   });
   html += cell(tl.places[tl.places.length - 1].end, tl.total, 'edge');
   cells.innerHTML = html;
@@ -56,8 +56,31 @@ export function jump(dir) {
   const next = dir > 0 ? list.find(c => c > P.t + 200) : [...list].reverse().find(c => c < P.t - 900);
   seek(next ?? (dir > 0 ? P.tl.total - 40 : 0), status).then(() => status());
 }
+// what is on screen at `ms`, in words
+function describe(ms) {
+  const tl = P.tl; let i = -1;
+  tl.places.forEach((p, k) => { if (ms >= p.start) i = k; });
+  const name = k => S.stops[tl.places[k]?.stop]?.name.split(',')[0] || '';
+  if (i < 0) return t('opening');
+  const c = tl.captions[i];
+  if (c && ms >= c.start) return t('on_the_way', { mode: t('m_' + tl.legs[c.leg].mode), name: name(i + 1) });
+  return !c && ms > tl.places[i].end ? t('closing') : name(i);
+}
 export function initDock() {
-  const strip = $('#strip');
+  const strip = $('#strip'), ghost = $('#ghost'), label = $('#ghost-label');
+  let hot = null;
+  const peek = e => {                // the time and place under the pointer
+    const r = strip.getBoundingClientRect(), x = clamp(e.clientX - r.left, 0, r.width), ms = x / r.width * P.tl.total;
+    ghost.hidden = false; ghost.style.transform = `translateX(${x}px)`;
+    label.innerHTML = `${esc(describe(ms))}<b>${timecode(ms)}</b>`;
+    const half = label.offsetWidth / 2; label.style.transform = `translateX(${clamp(x, half - 8, r.width - half + 8) - x - half}px)`;
+    const cell = e.target.closest?.('.cell'), stop = cell?.dataset.stop, leg = cell?.dataset.leg, key = stop || leg;
+    if (key !== hot) { hot = key; emit('hover', stop ? { stop, far: true } : leg ? { leg, far: true } : null); }
+  };
+  const away = () => { ghost.hidden = true; if (hot) { hot = null; emit('hover', null); } };
+  strip.addEventListener('pointermove', e => { if (P.tl && !P.exporting && (e.pointerType === 'mouse' || strip.classList.contains('scrubbing'))) peek(e); });
+  strip.addEventListener('pointerleave', () => { if (!strip.classList.contains('scrubbing')) away(); });
+  on('hover', h => { for (const c of $('#cells').children) c.classList.toggle('lit', !!h && ((h.stop && c.dataset.stop === h.stop) || (h.leg && c.dataset.leg === h.leg))); });
   let pending = null, busy = false;
   const go = async t => {           // coalesce fast drags into the latest position
     pending = t; if (busy) return; busy = true;
@@ -66,17 +89,21 @@ export function initDock() {
   };
   strip.onpointerdown = e => {
     if (!P.tl || e.button) return;
-    strip.setPointerCapture(e.pointerId);
+    strip.setPointerCapture(e.pointerId); strip.classList.add('scrubbing'); hold(); peek(e);
     const r = strip.getBoundingClientRect(), at = x => clamp((x - r.left) / r.width, 0, 1) * P.tl.total;
     go(at(e.clientX));
     strip.onpointermove = ev => go(at(ev.clientX));
-    strip.onpointerup = strip.onpointercancel = () => { strip.onpointermove = null; };
+    strip.onpointerup = strip.onpointercancel = ev => {
+      strip.onpointermove = strip.onpointerup = strip.onpointercancel = null; strip.classList.remove('scrubbing');
+      if (ev.pointerType !== 'mouse' || !strip.matches(':hover')) away();
+      release();
+    };
   };
   $('#btn-play').onclick = () => toggle(status);
   on('time', sync);
   on('player', () => {
     const b = $('#btn-play'), playing = P.playing;
-    if (b.dataset.s !== String(playing)) { b.dataset.s = playing; b.innerHTML = svgIcon(playing ? 'pause' : 'play'); b.title = t(playing ? 'pause' : 'play'); b.setAttribute('aria-label', b.title); }
+    if (b.dataset.s !== String(playing)) { b.dataset.s = playing; b.dataset.tip = t(playing ? 'pause' : 'play'); b.setAttribute('aria-label', b.dataset.tip); }
     document.body.classList.toggle('busy', P.busy); document.body.classList.toggle('exporting', P.exporting);
     if (!P.busy) { status(); renderStrip(); }
   });

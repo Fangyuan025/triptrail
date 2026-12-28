@@ -106,6 +106,12 @@ const wantsRoute = (a, b, mode) => {
   return S.settings.roads && m.route !== 'air' && (m.route === 'sea' || haversine([a.lng, a.lat], [b.lng, b.lat]) < m.maxKm);
 };
 
+// the curve a leg gets until (or unless) a real route is known
+export function rough(a, b, mode) {
+  const far = haversine(a, b);
+  if (far < 0.05) return [a, [b[0] + 1e-4, b[1]]];
+  return far > 700 && (MODES[mode].route === 'air' || far > 1500) ? greatCircle(a, b, S.settings.globe ? 0 : 0.45) : arcLine(a, b, MODES[mode].bend);
+}
 // Every leg right now, from cache where traced and as an arc where not.
 export function legsNow() {
   const out = [];
@@ -117,11 +123,8 @@ export function legsNow() {
     let coords, km;
     if (hit?.coords) { coords = unwrap(hit.coords, a[0]); km = hit.km; }
     else {
-      const straight = haversine(a, b);
-      coords = straight < 0.05 ? [a, [b[0] + 1e-4, b[1]]]
-        : MODES[mode].route === 'air' || straight > 1500 ? (straight > 700 ? greatCircle(a, b, S.settings.globe ? 0 : 0.45) : arcLine(a, b, MODES[mode].bend))
-        : arcLine(a, b, MODES[mode].bend);
-      km = MODES[mode].route === 'air' ? straight : pathKm(coords);
+      coords = rough(a, b, mode);
+      km = MODES[mode].route === 'air' ? haversine(a, b) : pathKm(coords);
     }
     out.push({ i: i - 1, from, to, mode, coords, km, traced: !!hit?.coords, pending: want && !hit, failed: want && !!hit?.none });
     lng = b[0];

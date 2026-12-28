@@ -20,14 +20,27 @@ export const searchFull = (q, limit = 6) => polite(async () => {
   return (await r.json()).map(fromNominatim);
 });
 
+// Photon ranks by spelling alone, so "flor" would offer a hamlet called Flower
+// before Florence. Bigger places move up; its own order breaks the ties.
+const WEIGHT = { city: 0, country: 0, state: 1, region: 1, island: 1, town: 1, attraction: 1.2, museum: 1.4, aerodrome: 1.4, national_park: 1.2, peak: 1.6, village: 2, county: 2, archipelago: 1 };
+export const rankPlaces = features => features.map((f, i) => {
+  const p = f.properties, w = WEIGHT[p.osm_value] ?? WEIGHT[p.type] ?? (p.osm_key === 'place' ? 3 : p.osm_key === 'highway' ? 5 : 2.6);
+  return [w + i * 0.32, f];
+}).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+
+const recent = new Map();
 export async function suggest(q, near, signal) {
+  const key = q.toLowerCase(), old = recent.get(key);
+  if (old) return old;
   const bias = near ? `&lat=${near[1].toFixed(2)}&lon=${near[0].toFixed(2)}&zoom=4&location_bias_scale=0.1` : '';
-  const r = await fetch(`https://photon.komoot.io/api/?limit=7&lang=en&q=${encodeURIComponent(q)}${bias}`, { signal });
+  const r = await fetch(`https://photon.komoot.io/api/?limit=12&lang=en&q=${encodeURIComponent(q)}${bias}`, { signal });
   if (!r.ok) throw new Error(`suggest ${r.status}`);
   const seen = new Set();
-  return (await r.json()).features.filter(f => f.properties.name).map(({ properties: p, geometry: g }) => ({
+  const found = rankPlaces((await r.json()).features.filter(f => f.properties.name)).map(({ properties: p, geometry: g }) => ({
     name: p.name, sub: [p.city, p.state, p.country].filter((x, i, a) => x && x !== p.name && a.indexOf(x) === i).join(', '), lng: g.coordinates[0], lat: g.coordinates[1],
-  })).filter(p => { const k = p.name + p.sub; if (seen.has(k)) return false; seen.add(k); return true; });
+  })).filter(p => { const k = p.name + p.sub; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 7);
+  recent.set(key, found);
+  return found;
 }
 
 export const reverse = (lng, lat, zoom = 10) => polite(async () => {

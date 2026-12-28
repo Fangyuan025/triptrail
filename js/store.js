@@ -61,11 +61,13 @@ const record = () => ({
 let dirty = false;
 async function save() {
   dirty = false;
+  const slow = setTimeout(() => emit('save', 'saving'), 500);      // most saves are over before anyone could read it
   const ok = await db.putTrip(record());
+  clearTimeout(slow);
   emit('save', ok ? 'saved' : 'off');
 }
 const later = debounce(save, 500);
-export function scheduleSave() { dirty = true; emit('save', 'saving'); later(); }
+export function scheduleSave() { dirty = true; later(); }
 export function flushSave() { if (dirty) save(); }
 
 export async function loadTrip(id, opts) {

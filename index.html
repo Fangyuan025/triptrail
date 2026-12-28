@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="vendor/maplibre-gl.css" />
 <link rel="stylesheet" href="style.css" />
 <link rel="modulepreload" href="js/audio.js" />
+<link rel="modulepreload" href="js/color.js" />
 <link rel="modulepreload" href="js/controls.js" />
 <link rel="modulepreload" href="js/countries.js" />
 <link rel="modulepreload" href="js/db.js" />
@@ -31,6 +32,7 @@
 <link rel="modulepreload" href="js/map.js" />
 <link rel="modulepreload" href="js/menu.js" />
 <link rel="modulepreload" href="js/model.js" />
+<link rel="modulepreload" href="js/motion.js" />
 <link rel="modulepreload" href="js/photos.js" />
 <link rel="modulepreload" href="js/places.js" />
 <link rel="modulepreload" href="js/player.js" />
@@ -84,6 +86,7 @@
         <div class="search">
           <i data-i="search"></i>
           <input id="search" data-t-ph="search_ph" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="results" />
+          <button id="search-clear" data-i="x" data-t-title="clear_search" tabindex="-1"></button>
           <ul id="results" role="listbox" hidden></ul>
         </div>
 
@@ -145,12 +148,12 @@
         <h2 data-t="frame"></h2>
         <div class="frames" data-seg="aspect"></div>
 
-        <h2 data-t="pace"></h2>
+        <h2 class="with-value"><span data-t="pace"></span><output id="pace-now" class="num"></output></h2>
         <div class="slider"><input type="range" id="pace" min="0.5" max="1.8" step="0.05" /><div><span data-t="pace_slow"></span><span data-t="pace_fast"></span></div></div>
 
         <h2 data-t="soundtrack"></h2>
         <div id="tracks" class="tracks" role="radiogroup"></div>
-        <div class="slider" id="volume-row"><label for="volume" data-t="volume"></label><input type="range" id="volume" min="0" max="1" step="0.02" /></div>
+        <div class="slider" id="volume-row"><label for="volume" data-t="volume"></label><input type="range" id="volume" min="0" max="1" step="0.02" /><output id="volume-now" class="num"></output></div>
         <p class="hint" data-t="music_note"></p>
 
         <h2 data-t="output"></h2>
@@ -168,6 +171,7 @@
     <div id="stage-area">
       <div id="stage"><canvas id="space" width="2" height="2" aria-hidden="true"></canvas><div id="map"></div><canvas id="output" width="2" height="2" aria-hidden="true"></canvas></div>
       <button class="btn float" id="btn-edit"><i data-i="x"></i><span data-t="back_to_edit"></span></button>
+      <div id="pulse" aria-hidden="true"></div>
       <div id="status" role="status" hidden><span></span></div>
       <div id="render" hidden>
         <div class="render-top"><strong id="render-label"></strong><span id="render-left" class="num"></span><button class="btn" id="btn-cancel" data-t="cancel"></button></div>
@@ -177,12 +181,18 @@
     <footer id="dock">
       <button id="btn-play" aria-label="Play"></button>
       <div class="time num"><b id="now">0:00.0</b><span id="total">0:00</span></div>
-      <div id="strip" tabindex="0" role="slider" data-t-title="timeline" aria-valuemin="0"><div id="cells"></div><div id="elapsed"></div><div id="head"></div><div id="names"></div></div>
+      <div id="strip" tabindex="0" role="slider" data-t-name="timeline" aria-valuemin="0"><div id="cells"></div><div id="elapsed"></div><div id="ghost" hidden><span id="ghost-label" class="num"></span></div><div id="head"></div><div id="names"></div></div>
     </footer>
   </main>
 </div>
 
 <div id="menu" role="listbox" hidden></div>
+<div id="picker" hidden>
+  <div id="shade" tabindex="0" role="application" data-t-name="shade"><i></i></div>
+  <input type="range" id="hue" min="0" max="359" step="1" data-t-name="hue" />
+  <div class="hex"><b></b><input id="hex" maxlength="7" spellcheck="false" autocomplete="off" data-t-name="hex" /></div>
+</div>
+<div id="tip" role="tooltip" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="drop" hidden><span data-t="drop_here"></span></div>
 
@@ -204,6 +214,5 @@
 <input type="file" id="file-stop" accept="image/*" multiple hidden />
 <input type="file" id="file-trip" accept=".gpx,.kml,.geojson,.json,application/geo+json,application/json" hidden />
 <input type="file" id="file-music" accept="audio/*" hidden />
-<input type="color" id="color" hidden />
 </body>
 </html>

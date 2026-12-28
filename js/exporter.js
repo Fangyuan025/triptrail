@@ -41,14 +41,14 @@ async function pickAudio(format) {
   }
   return null;
 }
-async function encodeAudio(buf, cfg, sink) {
+async function encodeAudio(buf, volume, cfg, sink) {
   let err = null;
   const enc = new AudioEncoder({ output: sink, error: e => { err = e; } });
   enc.configure(cfg);
   const L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L, step = 4800;
   for (let o = 0; o < buf.length; o += step) {
     const n = Math.min(step, buf.length - o), data = new Float32Array(n * 2);
-    data.set(L.subarray(o, o + n), 0); data.set(R.subarray(o, o + n), n);
+    for (let i = 0; i < n; i++) { data[i] = L[o + i] * volume; data[n + i] = R[o + i] * volume; }
     const ad = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(o / RATE * 1e6), data });
     enc.encode(ad); ad.close();
   }
@@ -71,7 +71,7 @@ export async function exportVideo(progress) {
   let lock = null;
   try { lock = await navigator.wakeLock?.request('screen'); } catch { /* optional */ }
   try {
-    const track = await pl.getTrack(progress);
+    const track = s.volume > 0 ? await pl.getTrack(progress) : null;
     let format = s.format, video = await pickVideo(format, W, H, s.fps);
     if (!video && format === 'mp4') { video = await pickVideo('webm', W, H, s.fps); if (video) format = 'webm'; }
     if (signal.aborted) return null;
@@ -89,7 +89,7 @@ export async function exportVideo(progress) {
     const enc = new VideoEncoder({ output: (c, m) => { try { muxer.addVideoChunk(c, m); } catch (e) { err ||= e; } }, error: e => { err ||= e; } });
     enc.configure(video);
     M.setDetail(W / P.tl.size[0]);
-    if (audio) await encodeAudio(track, audio, (c, m) => muxer.addAudioChunk(c, m));
+    if (audio) await encodeAudio(track, s.volume, audio, (c, m) => muxer.addAudioChunk(c, m));
 
     const total = Math.max(2, Math.round(P.tl.total / 1000 * s.fps)), us = 1e6 / s.fps, t0 = performance.now();
     let misses = 0, ahead = -1;
@@ -144,7 +144,7 @@ async function recordLive({ track, W, H, ctx, progress, signal }) {
   let node = null;
   if (track) {
     const ac = audioContext(), dest = ac.createMediaStreamDestination();
-    node = ac.createBufferSource(); node.buffer = track; node.connect(dest); dest.stream.getAudioTracks().forEach(a => stream.addTrack(a));
+    node = ac.createBufferSource(); node.buffer = track; const g = ac.createGain(); g.gain.value = S.settings.volume; node.connect(g).connect(dest); dest.stream.getAudioTracks().forEach(a => stream.addTrack(a));
   }
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: bitrateFor(W, H, fps) }), chunks = [];
   rec.ondataavailable = e => e.data.size && chunks.push(e.data);

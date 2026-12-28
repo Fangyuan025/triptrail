@@ -2,9 +2,10 @@
 // small set of calls the player and exporter need to drive a frame.
 import { S, change, emit } from './store.js';
 import { DARK_STYLES, SKY, dem, imagery, spaceOf, styleSpec } from './styles.js';
-import { fitCoords, haversine, mercX, mercY, wrapLng } from './geo.js';
+import { fitCoords, haversine, mercX, mercY, shortestDelta, wrapLng } from './geo.js';
 import { clamp, nap } from './util.js';
-import { legsNow } from './routing.js';
+import { legsNow, rough } from './routing.js';
+import { still } from './motion.js';
 import { countriesReady, visited } from './countries.js';
 
 const gl = window.maplibregl;
@@ -30,8 +31,12 @@ export function initMap() {
   map.addControl(new gl.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
   map.setCenterClampedToGround(false);
   map.on('style.load', onStyle);
-  map.once('load', () => { applyStyle(); if (innerWidth <= 820) document.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show'); });
+  map.once('load', applyStyle);
+  // on a phone the credits start folded behind their button
+  if (innerWidth <= 820) whenReady().then(() => map.once('idle', () => document.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show')));
   map.on('move', placePinNames);
+  map.on('moveend', () => { crowd = null; placePinNames(); });
+  map.on('dragstart', () => map.getContainer().classList.add('panning')); map.on('dragend', () => map.getContainer().classList.remove('panning'));
   map.on('styleimagemissing', e => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
   map.on('error', e => { if (e?.error?.message && !/abort/i.test(e.error.message)) console.warn('map:', e.error.message); });
   return map;
@@ -61,7 +66,7 @@ function onStyle() {
 /* ---- our layers ---- */
 // Trip lines go under the basemap's names but over everything else.
 function nameLayer() {
-  const layers = map.getStyle().layers.filter(l => !l.source || !['countries', 'plan', 'trail'].includes(l.source));
+  const layers = map.getStyle().layers.filter(l => !l.source || !['countries', 'plan', 'trail', 'guard'].includes(l.source));
   let last = -1;
   layers.forEach((l, i) => { if (l.type !== 'symbol') last = i; });
   return layers[last + 1]?.id;
@@ -72,14 +77,16 @@ function addLayers() {
   const add = def => { if (!map.getLayer(def.id)) map.addLayer(def, before); };
   src('countries', { type: 'geojson', data: EMPTY, tolerance: 0.6 });
   src('plan', { type: 'geojson', data: EMPTY });
+  src('guard', { type: 'geojson', data: EMPTY }); boxKey = '';
   src('trail', { type: 'geojson', data: trailData, lineMetrics: true, tolerance: 0.2 });
   add({ id: 'country-fill', type: 'fill', source: 'countries', paint: { 'fill-opacity': 0 } });
   add({ id: 'country-line', type: 'line', source: 'countries', layout: round, paint: { 'line-color': '#fff', 'line-width': 1.3, 'line-opacity': 0 } });
   add({ id: 'plan-casing', type: 'line', source: 'plan', layout: round, paint: { 'line-color': 'rgba(0,0,0,.35)', 'line-width': 5 } });
-  add({ id: 'plan', type: 'line', source: 'plan', layout: round, paint: { 'line-width': 2.6, 'line-opacity': ['case', ['get', 'soft'], 0.5, 1] } });
+  add({ id: 'plan', type: 'line', source: 'plan', layout: round, paint: { 'line-width': ['case', ['boolean', ['feature-state', 'hot'], false], 5.2, 2.6], 'line-opacity': ['case', ['get', 'soft'], 0.5, 1] } });
   add({ id: 'trail-glow', type: 'line', source: 'trail', layout: round, paint: { 'line-width': 16, 'line-opacity': 0.34, 'line-blur': 9 } });
   add({ id: 'trail-casing', type: 'line', source: 'trail', layout: round, paint: { 'line-width': 7, 'line-opacity': 0.42, 'line-blur': 1 } });
   add({ id: 'trail-core', type: 'line', source: 'trail', layout: round, paint: { 'line-width': 4 } });
+  if (!map.getLayer('guard')) map.addLayer({ id: 'guard', type: 'symbol', source: 'guard', layout: { 'icon-image': ['get', 'box'], 'icon-offset': ['get', 'at'], 'icon-allow-overlap': true, 'icon-padding': 1 } });
 }
 
 // Everything that depends on settings but not on the basemap itself.
@@ -107,8 +114,15 @@ export function applyLook() {
   map.setPaintProperty('trail-casing', 'line-opacity', dark ? 0.42 : 0.95);
   evenImagery();
   for (const id of ['country-fill', 'country-line']) map.setLayoutProperty(id, 'visibility', s.countries ? 'visible' : 'none');
-  for (const l of map.getStyle().layers) if (l.type === 'symbol' && !hiddenByStyle.has(l.id)) map.setLayoutProperty(l.id, 'visibility', s.mapLabels ? 'visible' : 'none');
+  for (const l of map.getStyle().layers) if (l.type === 'symbol' && l.id !== 'guard' && !hiddenByStyle.has(l.id)) map.setLayoutProperty(l.id, 'visibility', s.mapLabels ? 'visible' : 'none');
   setMode(filming);
+}
+
+// just the colour: cheap enough to follow a finger across the colour picker
+export function tint() {
+  if (!ready || !map.getLayer('plan')) return;
+  map.setPaintProperty('plan', 'line-color', S.settings.accent, { validate: false });
+  if (!DARK_STYLES.has(S.settings.style)) map.setPaintProperty('country-fill', 'fill-color', S.settings.accent, { validate: false });
 }
 
 // Basemap names that repeat one of our stops would double up with our labels.
@@ -131,15 +145,17 @@ export function setMode(film) {
   TRAIL.forEach(id => vis(id, film && (id !== 'trail-glow' || S.settings.glow)));
   document.body.classList.toggle('filming', film);
   if (ready) muteDuplicates();
-  if (!film) lightAll();
+  if (!film) { boxKey = ''; lightAll(); }
 }
 
 /* ---- edit mode ---- */
-let pins = [], pinKey = '', litIds = [];
+let pins = [], litIds = [], legs = [];
+const feature = (l, i) => ({ ...line(l.coords, { soft: l.soft ?? (l.pending || l.failed) }), id: i });
+const showPlan = list => map.getSource('plan')?.setData({ type: 'FeatureCollection', features: list.map(feature) });
 export function refreshTrip() {
   if (!ready || !map.getSource('plan')) return;
-  const legs = legsNow();
-  map.getSource('plan').setData({ type: 'FeatureCollection', features: legs.map(l => line(l.coords, { soft: l.pending || l.failed })) });
+  legs = legsNow();
+  showPlan(legs);
   drawPins();
   refreshCountries();
 }
@@ -152,47 +168,136 @@ export function refreshCountries() {
 }
 const lightAll = () => setLit(litIds.map(id => [id, 0.6]));
 
+// One marker per stop, kept for as long as the stop exists: it moves, renumbers
+// and renames in place, so nothing blinks and a pin in the hand is never lost.
+const markers = new Map();
+function makePin(s, i, all) {
+  const el = document.createElement('div');
+  el.className = 'pin drop'; el.dataset.id = s.id; el.innerHTML = '<b></b><span></span>';
+  el.style.setProperty('--wait', `${all ? Math.min(i * 40, 400) : 0}ms`);
+  const m = new gl.Marker({ element: el, draggable: true, opacityWhenCovered: '0' }).setLngLat([s.lng, s.lat]).addTo(map), id = s.id;
+  el.addEventListener('animationend', e => { if (e.animationName === 'drop') el.classList.remove('drop'); });
+  el.addEventListener('click', e => { e.stopPropagation(); emit('pin', id); });
+  el.addEventListener('pointerenter', e => e.pointerType === 'mouse' && emit('hover', { stop: id, far: true }));
+  el.addEventListener('pointerleave', () => emit('hover', null));
+  m.on('dragstart', () => el.classList.add('held'));
+  m.on('drag', () => tug(id, m.getLngLat()));
+  m.on('dragend', () => {
+    el.classList.remove('held');
+    const st = S.stops.find(x => x.id === id); if (!st) return;
+    const to = m.getLngLat(), far = haversine([st.lng, st.lat], [to.lng, to.lat]) > 15;
+    change(() => { st.lng = wrapLng(to.lng); st.lat = clamp(to.lat, -85, 85); });
+    if (far && st.auto) emit('moved', id);
+  });
+  return m;
+}
+// the two legs of a pin being dragged follow it as loose curves
+function tug(id, at) {
+  const i = S.stops.findIndex(s => s.id === id), next = legs.slice();
+  if (legs.length !== S.stops.length - 1) return;
+  if (i > 0) { const a = legs[i - 1].coords[0]; next[i - 1] = { coords: rough(a, [a[0] + shortestDelta(a[0], at.lng), at.lat], S.stops[i].mode), soft: true }; }
+  if (legs[i]) { const b = legs[i].coords.at(-1); next[i] = { coords: rough([b[0] + shortestDelta(b[0], at.lng), at.lat], b, S.stops[i + 1].mode), soft: true }; }
+  showPlan(next); placePinNames();
+}
 function drawPins() {
-  // rebuilt only when a stop really changed, so a pin being dragged survives
-  // routes arriving in the background
-  const key = S.stops.map(s => `${s.id}@${s.lng},${s.lat}`).join('|');
-  if (key === pinKey) { pins.forEach((p, i) => { p.getElement().lastChild.textContent = pinName(S.stops[i]); }); return placePinNames(); }
-  pinKey = key;
-  pins.forEach(p => p.remove());
-  const seen = new Map();
+  const all = markers.size === 0 || !S.stops.some(s => markers.has(s.id));
+  for (const [id, m] of markers) if (!S.stops.some(s => s.id === id)) { m.remove(); markers.delete(id); }
+  const spots = new Map();
   pins = S.stops.map((s, i) => {
-    const el = document.createElement('div');
-    el.className = 'pin'; el.dataset.id = s.id;
-    const spot = `${s.lng.toFixed(3)},${s.lat.toFixed(3)}`, twin = seen.get(spot);
-    if (twin) { twin.firstChild.textContent += ` · ${i + 1}`; el.style.display = 'none'; } else seen.set(spot, el);
-    el.innerHTML = `<b>${i + 1}</b><span></span>`; el.lastChild.textContent = pinName(s);
-    const m = new gl.Marker({ element: el, draggable: true, opacityWhenCovered: '0' }).setLngLat([s.lng, s.lat]).addTo(map);
-    el.addEventListener('click', e => { e.stopPropagation(); emit('pin', s.id); });
-    m.on('dragend', () => {
-      const to = m.getLngLat(), far = haversine([s.lng, s.lat], [to.lng, to.lat]) > 15;
-      change(() => { const st = S.stops.find(x => x.id === s.id); st.lng = wrapLng(to.lng); st.lat = clamp(to.lat, -85, 85); });
-      if (far && s.auto) emit('moved', s.id);
-    });
+    let m = markers.get(s.id);
+    if (!m) markers.set(s.id, m = makePin(s, i, all));
+    const el = m.getElement(), at = m.getLngLat(), spot = `${s.lng.toFixed(3)},${s.lat.toFixed(3)}`, twin = spots.get(spot);
+    if (at.lng !== s.lng || at.lat !== s.lat) m.setLngLat([s.lng, s.lat]);
+    el.firstChild.textContent = String(i + 1); el.lastChild.textContent = pinName(s); el.style.display = twin ? 'none' : '';
+    if (twin) twin.firstChild.textContent += ` · ${i + 1}`; else spots.set(spot, el);      // the same place twice: one pin, both numbers
     return m;
   });
-  placePinNames();
+  crowd = null; placePinNames();
 }
 const pinName = s => s.name.split(',')[0].trim();
-// each name goes right of its pin, else left, else stays hidden until there is room
+// Each name goes on the side of its pin that is free, preferring the one the
+// route leaves clear and that fits on screen, and hides when neither is.
+let crowd = null, boxKey = '';
+function busySides(shown) {
+  crowd = new Map();
+  for (const p of shown) {
+    const i = S.stops.findIndex(s => s.id === p.el.dataset.id); let n = 0;
+    for (const l of [legs[i - 1], legs[i]]) if (l) {
+      const end = l === legs[i - 1] ? l.coords.length - 1 : 0, dir = end ? -1 : 1, step = Math.max(1, Math.floor(l.coords.length / 400)) * dir;
+      for (let k = end, seen = 0; l.coords[k] && seen < 160; k += step, seen++) {
+        const { x, y } = map.project(l.coords[k]), dx = x - p.x;
+        if (Math.abs(dx) > 120 || Math.abs(y - p.y) > 120) break;
+        if (Math.abs(y - p.y) < 11 && Math.abs(dx) > p.r) n += Math.sign(dx) * Math.abs(x - (map.project(l.coords[k - step] || l.coords[k]).x));
+      }
+    }
+    crowd.set(p.el.dataset.id, n);
+  }
+}
 function placePinNames() {
-  if (filming) return;
+  if (filming || !map) return;
   const shown = pins.filter(p => p.getElement().style.display !== 'none').map(p => {
     const el = p.getElement(), { x, y } = map.project(p.getLngLat());
-    return { el, x, y, r: el.offsetWidth / 2, w: el.lastChild.offsetWidth };
+    return { el, x, y, r: el.offsetWidth / 2, w: el.lastChild.offsetWidth, at: p.getLngLat() };
   });
+  if (!crowd) busySides(shown);
   const taken = shown.map(p => [p.x - p.r, p.y - p.r, p.x + p.r, p.y + p.r]);
   const free = b => !taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
+  const boxes = [], W = map.getContainer().clientWidth, seen = b => b[0] > 4 && b[2] < W - 4;
   for (const p of shown) {
     const right = [p.x + p.r + 2, p.y - 9, p.x + p.r + 8 + p.w, p.y + 9], left = [p.x - p.r - 8 - p.w, p.y - 9, p.x - p.r - 2, p.y + 9];
-    const side = free(right) ? 'right' : free(left) ? 'left' : '';
+    const spot = { left, right }, sides = crowd.get(p.el.dataset.id) > 14 ? ['left', 'right'] : ['right', 'left'];
+    const side = sides.find(s => free(spot[s]) && seen(spot[s])) || sides.find(s => free(spot[s])) || '';
     p.el.dataset.side = side;
-    if (side) taken.push(side === 'right' ? right : left);
+    if (side) taken.push(spot[side]);
+    boxes.push([p.at.lng, p.at.lat, side === 'left' ? -p.r - 8 - p.w : -p.r, side === 'right' ? p.r + 8 + p.w : p.r, side]);
   }
+  const key = boxes.map(b => b[4] + Math.round(b[3] - b[2]) + b[0] + b[1]).join('|');
+  if (key !== boxKey) { boxKey = key; guard(boxes); }
+}
+export function light(h) {
+  for (const p of pins) { const el = p.getElement(); el.classList.toggle('on', !!h?.stop && el.dataset.id === h.stop); }
+  if (!ready || !map.getSource('plan')) return;
+  legs.forEach((l, i) => map.setFeatureState({ source: 'plan', id: i }, { hot: !!h?.leg && S.stops[i + 1]?.id === h.leg }));
+}
+
+// Basemap names give way to our pins and names: an unseen box of the same size
+// sits in the top layer, which gets first pick of the space.
+const EMPTY_BOX = (w, h) => ({ width: w, height: h, data: new Uint8Array(w * h * 4) });
+export function guard(boxes) {
+  if (!ready || !map.getSource('guard')) return;
+  map.getSource('guard').setData({ type: 'FeatureCollection', features: boxes.map(([lng, lat, x0, x1]) => {
+    const w = Math.max(8, Math.ceil((x1 - x0) / 8) * 8), box = `box-${w}`;
+    if (!map.hasImage(box)) map.addImage(box, EMPTY_BOX(w, 22));
+    return { type: 'Feature', properties: { box, at: [(x0 + x1) / 2, 0] }, geometry: { type: 'Point', coordinates: [lng, lat] } };
+  }) });
+}
+
+// A tap on the map answers at once with a ring; the stop itself waits a moment,
+// in case this is the first half of a double-click to zoom.
+let tapped = 0;
+export function onTap(fn) {
+  map.on('click', e => {
+    clearTimeout(tapped);
+    if (filming || e.originalEvent.detail > 1) return;
+    const ring = document.createElement('i'); ring.className = 'ring'; ring.style.left = `${e.point.x}px`; ring.style.top = `${e.point.y}px`;
+    ring.onanimationend = () => ring.remove(); map.getCanvasContainer().append(ring);
+    tapped = setTimeout(() => fn(e.lngLat.lng, e.lngLat.lat), 230);
+  });
+  map.on('dblclick', () => clearTimeout(tapped));
+}
+
+// Keeps the present picture up while the basemap, globe or terrain changes.
+let lift = null;
+export function veil() {
+  if (!ready || document.body.classList.contains('exporting')) return;     // already changing: the first picture is the one to keep
+  lift?.(120);
+  map.redraw();
+  const canvas = map.getCanvas(), up = still([canvas], map.getContainer(), { after: canvas }), mine = lift = ms => {
+    if (lift === mine) lift = null;
+    map.off('idle', settled); map.off('movestart', moved); clearTimeout(cap); up(ms);
+  };
+  const settled = () => ready && mine(360), moved = e => e.originalEvent && mine(140), cap = setTimeout(() => mine(360), 5000);
+  setTimeout(() => { if (lift === mine) { map.on('idle', settled); map.on('movestart', moved); map.triggerRepaint(); } });
 }
 
 const EDIT_PITCH = { follow: 0, overview: 0, tilt: 45, chase: 45 };

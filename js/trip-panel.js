@@ -1,5 +1,6 @@
 // The Trip tab: title, search, the stop list and its editors.
-import { $, $$, debounce, esc, sleep, titleFromFile } from './util.js';
+import { $, $$, clamp, debounce, esc, sleep, titleFromFile } from './util.js';
+import { flip, glide, leave, unfold } from './motion.js';
 import { S, SAMPLES, change, emit, on, openBlank, openGeoJSON, openSample, openTrip, loadTrip, undo } from './store.js';
 import { MODES, NOTE_MAX, PHOTO_MAX, makeStop, normalizeSettings, parseTrip, sample, toGeoJSON } from './model.js';
 import { countryAt, countryName } from './countries.js';
@@ -25,44 +26,96 @@ const find = id => S.stops.find(s => s.id === id);
 const kmText = km => { const d = distance(km, S.settings.units); return `${d.n} ${d.u}`; };
 
 /* ---- list ---- */
+// Rows are kept and only their changed parts replaced, so whatever is being
+// typed, hovered or dragged stays exactly as it is while the rest updates.
+const PARTS = ['leg', 'row', 'more'];
+const partOf = (li, name) => li.querySelector(`:scope > [data-part="${name}"]`);
+function patch(li, name, html) {
+  li.parts ||= {};
+  if (li.parts[name] === html) return null;
+  li.parts[name] = html;
+  const old = partOf(li, name);
+  if (!html) { old?.remove(); return null; }
+  const box = document.createElement('template'); box.innerHTML = html;
+  const el = box.content.firstElementChild; el.dataset.part = name;
+  if (!old) { li.insertBefore(el, PARTS.slice(PARTS.indexOf(name) + 1).map(n => partOf(li, n)).find(Boolean) || null); return el; }
+  const act = old.contains(document.activeElement) && document.activeElement.closest('[data-act]')?.dataset.act;
+  old.replaceWith(el);
+  if (act) (el.matches(`[data-act="${act}"]`) ? el : el.querySelector(`[data-act="${act}"]`))?.focus({ preventScroll: true });
+  return null;
+}
+function legHTML(s, leg) {
+  if (!leg) return '';
+  return `<button class="leg" data-act="mode" aria-haspopup="listbox" aria-expanded="false" data-tip="${esc(t('transport_to', { name: s.name.split(',')[0] }))}"><span class="leg-ic">${svgIcon(s.mode)}</span><span>${t('m_' + s.mode)}</span><span class="chev">${svgIcon('chev')}</span><span class="km">${kmText(leg.km)}</span></button>`;
+}
+function rowHTML(s) {
+  const c = countryAt(s.lng, s.lat), country = c ? countryName(c) : '';
+  const [head, ...rest] = s.name.split(',').map(x => x.trim()), sub = [s.date, country && country !== head ? country : rest[0], s.note.replace(/\s+/g, ' ')].filter(Boolean).join(' · ');
+  return `<div class="stop-row">
+    <button class="badge" data-act="drag" data-tip="${t('drag')}"></button>
+    <div class="stop-main" data-act="open"><div class="stop-name">${esc(s.name)}</div>${sub ? `<div class="stop-sub">${esc(sub)}</div>` : ''}</div>
+    ${s.photos.length && open !== s.id ? `<div class="thumbs" data-act="open">${s.photos.slice(0, 3).map(p => `<img src="${p.url}" alt="">`).join('')}</div>` : ''}
+    <button class="icon-btn" data-act="more" aria-haspopup="listbox" aria-expanded="false" data-tip="${t('more')}" aria-label="${t('more')}">${svgIcon('dots')}</button>
+  </div>`;
+}
+function moreHTML(s) {
+  if (open !== s.id) return '';
+  return `<div class="stop-more">
+    <textarea data-f="note" rows="2" maxlength="${NOTE_MAX}" placeholder="${esc(t('note_ph'))}" aria-label="${t('note')}"></textarea>
+    <label class="two">${svgIcon('calendar')}<input data-f="date" maxlength="40" placeholder="${esc(t('date_ph'))}" aria-label="${t('date')}"></label>
+    <div class="photos">${s.photos.map((p, k) => `<div><img src="${p.url}" alt=""><button class="kill" data-act="kill" data-k="${k}" data-tip="${t('remove_photo')}" aria-label="${t('remove_photo')}">${svgIcon('trash')}</button></div>`).join('')}
+    ${s.photos.length < PHOTO_MAX ? `<button class="add" data-act="photo" data-tip="${t('add_photo')}" aria-label="${t('add_photo')}">${svgIcon('camera')}</button>` : ''}</div>
+  </div>`;
+}
+function number(ol) {
+  $$('.stop', ol).forEach((li, i) => { const b = $('.badge', li), n = String(i + 1); if (b.textContent !== n) { b.textContent = n; b.setAttribute('aria-label', `${n}. ${t('drag')}`); } });
+}
+// what slides when the list changes: every row, and everything below the list
+function movers() {
+  const ol = $('#stops'), rows = $$(':scope > .stop', ol).map(li => [li.dataset.id, li, $('.stop-row', li)]);
+  let el = ol; const below = [];
+  while ((el = el.nextElementSibling)) if (!el.hidden) below.push([el.id || el.className || el.dataset.t, el]);
+  return [...rows, ...below];
+}
+let settle = null;                    // set by a drag: what to put back before the rows slide home
 export function renderStops() {
-  if (held) return;       // whoever holds it renders when done
-  const ol = $('#stops'), legs = legsNow();
-  const had = document.activeElement?.closest?.('#stops') && document.activeElement;
-  const keep = had && { id: had.closest('.stop')?.dataset.id, f: had.dataset.f, a: had.selectionStart, b: had.selectionEnd };
-  ol.innerHTML = S.stops.map((s, i) => {
-    const leg = legs[i - 1], c = countryAt(s.lng, s.lat), country = c ? countryName(c) : '';
-    const [head, ...rest] = s.name.split(',').map(x => x.trim()), sub = [s.date, country && country !== head ? country : rest[0], s.note.replace(/\s+/g, ' ')].filter(Boolean).join(' · ');
-    return `<li class="stop" data-id="${s.id}">
-      ${leg ? `<button class="leg" data-act="mode" aria-haspopup="listbox" aria-expanded="false" title="${esc(t('transport_to', { name: head }))}"><span class="leg-ic">${svgIcon(s.mode)}</span><span>${t('m_' + s.mode)}</span><span class="chev">${svgIcon('chev')}</span><span class="km">${kmText(leg.km)}</span></button>` : ''}
-      <div class="stop-row">
-        <button class="badge" data-act="drag" title="${t('drag')}" aria-label="${i + 1}. ${t('drag')}">${i + 1}</button>
-        <div class="stop-main" data-act="open"><div class="stop-name">${esc(s.name)}</div>${sub ? `<div class="stop-sub">${esc(sub)}</div>` : ''}</div>
-        ${s.photos.length && open !== s.id ? `<div class="thumbs" data-act="open">${s.photos.slice(0, 3).map(p => `<img src="${p.url}" alt="">`).join('')}</div>` : ''}
-        <button class="icon-btn" data-act="more" aria-haspopup="listbox" aria-expanded="false" title="${t('more')}" aria-label="${t('more')}">${svgIcon('dots')}</button>
-      </div>
-      ${open === s.id ? `<div class="stop-more">
-        <textarea data-f="note" rows="2" maxlength="${NOTE_MAX}" placeholder="${esc(t('note_ph'))}" aria-label="${t('note')}">${esc(s.note)}</textarea>
-        <label class="two">${svgIcon('calendar')}<input data-f="date" maxlength="40" value="${esc(s.date)}" placeholder="${esc(t('date_ph'))}" aria-label="${t('date')}"></label>
-        <div class="photos">${s.photos.map((p, k) => `<div><img src="${p.url}" alt=""><button class="kill" data-act="kill" data-k="${k}" title="${t('remove_photo')}" aria-label="${t('remove_photo')}">${svgIcon('trash')}</button></div>`).join('')}
-        ${s.photos.length < PHOTO_MAX ? `<button class="add" data-act="photo" title="${t('add_photo')}" aria-label="${t('add_photo')}">${svgIcon('camera')}</button>` : ''}</div>
-      </div>` : ''}</li>`;
-  }).join('');
-  if (keep?.f) { const el = $(`.stop[data-id="${keep.id}"] [data-f="${keep.f}"]`); if (el) { el.focus(); el.setSelectionRange(keep.a, keep.b); } }
-  $('#stops-empty').hidden = S.stops.length > 0;
-  $('#stops-foot').hidden = S.stops.length < 2;
-  const a = S.stops[0], z = S.stops[S.stops.length - 1];
-  $('#btn-return').hidden = S.stops.length < 2 || haversine([a.lng, a.lat], [z.lng, z.lat]) < 1;
-  $('#btn-save-file').hidden = !S.stops.length;
+  if (held) return;                   // whoever holds it renders when done
+  const ol = $('#stops'), legs = legsNow(), had = new Map($$(':scope > .stop', ol).map(li => [li.dataset.id, li]));
+  const same = S.stops.some(s => had.has(s.id)), fresh = S.stops.length > 0 && !same;
+  const draw = () => {
+    settle?.(); settle = null;
+    for (const [id, li] of had) if (!S.stops.some(s => s.id === id)) { if (!fresh) leave(li, ol); li.remove(); }
+    let at = ol.querySelector(':scope > .stop');
+    S.stops.forEach((s, i) => {
+      let li = had.get(s.id); const born = !li;
+      if (born) { li = document.createElement('li'); li.className = 'stop'; li.dataset.id = s.id; }
+      if (li === at) at = at.nextElementSibling; else ol.insertBefore(li, at);
+      const old = open !== s.id && partOf(li, 'more');
+      if (old) leave(old, ol, { fold: true, ms: 280 });
+      patch(li, 'leg', legHTML(s, legs[i - 1])); patch(li, 'row', rowHTML(s));
+      const more = patch(li, 'more', moreHTML(s));
+      if (more && !born) unfold(more);
+      for (const f of $$('[data-f]', li)) if (f !== document.activeElement && f.value !== s[f.dataset.f]) f.value = s[f.dataset.f];
+      if (born && same) glide(li, [{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], 300);
+    });
+    number(ol);
+    $('#stops-empty').hidden = S.stops.length > 0;
+    $('#stops-foot').hidden = S.stops.length < 2;
+    const a = S.stops[0], z = S.stops[S.stops.length - 1];
+    $('#btn-return').hidden = S.stops.length < 2 || haversine([a.lng, a.lat], [z.lng, z.lat]) < 1;
+    $('#btn-save-file').hidden = !S.stops.length;
+  };
+  if (fresh) { draw(); glide(ol, [{ opacity: 0 }, { opacity: 1 }], 240); } else flip(movers, draw);
 }
 
 function rename(id) {
   const box = $(`.stop[data-id="${id}"] .stop-name`); if (!box) return;
   const input = Object.assign(document.createElement('input'), { value: find(id).name, maxLength: 120 });
+  const li = box.closest('.stop');
   held = true; box.replaceWith(input); input.focus(); input.select();
   let done = false;
   const end = ok => {
-    if (done) return; done = true; held = false;
+    if (done) return; done = true; held = false; li.parts.row = null;
     const v = input.value.trim(), s = find(id);
     if (ok && v && s && v !== s.name) change(() => { s.name = v; s.auto = false; }); else renderStops();
   };
@@ -76,7 +129,7 @@ function stopMenu(id) {
   openMenu({ key: 'stop' + id, end: true, anchor: () => $(`.stop[data-id="${id}"] [data-act="more"]`), pick: v => ({
     rename: () => rename(id), photo: () => pickPhotos(id), up: () => swap(-1), down: () => swap(1),
     dup: () => change(() => S.stops.splice(i + 1, 0, makeStop({ ...s, id: undefined, photos: [...s.photos] }))),
-    remove: () => { change(() => S.stops.splice(i, 1), { fit: true }); toast(t('cleared', { n: 1 }), { action: t('undo'), run: undo }); },
+    remove: () => { change(() => S.stops.splice(i, 1), { fit: true }); toast(t('removed', { name: s.name.split(',')[0] }), { action: t('undo'), run: undo }); },
   })[v]() }, [
     { value: 'rename', label: t('rename'), icon: 'text' }, { value: 'photo', label: t('add_photo'), icon: 'camera' },
     ...(i > 0 ? [{ value: 'up', label: t('move_up'), icon: 'up' }] : []), ...(i < S.stops.length - 1 ? [{ value: 'down', label: t('move_down'), icon: 'down' }] : []),
@@ -90,26 +143,59 @@ function modeMenu(id) {
 }
 const pickPhotos = id => { photoTarget = id; $('#file-stop').click(); };
 
+// Picking up a row: it follows the pointer, the others make way, numbers keep
+// count, and the list scrolls when the row is held near an edge.
 function startDrag(e, li) {
-  const y0 = e.clientY, ol = li.parentNode; let moved = false, base = 0;
-  const move = ev => {
-    if (!moved && Math.abs(ev.clientY - y0) < 4) return;
-    if (!moved) { moved = held = true; li.classList.add('dragging'); base = li.offsetTop; }
-    li.style.transform = `translateY(${ev.clientY - y0 + base - li.offsetTop}px)`;
-    const r = li.getBoundingClientRect(), mid = r.top + r.height / 2, prev = li.previousElementSibling, next = li.nextElementSibling;
-    if (prev && mid < prev.getBoundingClientRect().top + prev.offsetHeight / 2) ol.insertBefore(li, prev);
-    else if (next && mid > next.getBoundingClientRect().top + next.offsetHeight / 2) ol.insertBefore(next, li); else return;
-    li.style.transform = `translateY(${ev.clientY - y0 + base - li.offsetTop}px)`;
+  const ol = li.parentNode, pane = ol.closest('.scroll'), badge = $('.badge', li), y0 = e.clientY, home = $$('.stop', ol);
+  let y = y0, grab = 0, moved = false, raf = 0;
+  const others = () => movers().filter(([, el]) => el !== li);
+  const middle = el => { const r = $('.stop-row', el); return el.offsetTop + r.offsetTop + r.offsetHeight / 2; };
+  const follow = () => {
+    li.style.transform = '';
+    li.style.transform = `translateY(${y - grab - badge.getBoundingClientRect().top}px)`;
   };
-  const up = () => {
-    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-    if (!moved) return M.focusStop(find(li.dataset.id));
+  const sort = () => {
+    follow();
+    const at = y - grab + badge.offsetHeight / 2 - ol.getBoundingClientRect().top;
+    for (let n = 0; n < home.length; n++) {
+      const prev = li.previousElementSibling, next = li.nextElementSibling;
+      if (prev && at < middle(prev)) flip(others, () => ol.insertBefore(li, prev), 200);
+      else if (next?.classList.contains('stop') && at > middle(next)) flip(others, () => ol.insertBefore(next, li), 200);
+      else break;
+    }
+    number(ol); follow();
+  };
+  const scroll = () => {
+    const r = pane.getBoundingClientRect(), up = r.top + 44 - y, down = y - (r.bottom - 44), v = up > 0 ? -up : down > 0 ? down : 0, was = pane.scrollTop;
+    if (v) { pane.scrollTop += clamp(v * 0.22, -13, 13); if (pane.scrollTop !== was) sort(); }
+    raf = requestAnimationFrame(scroll);
+  };
+  const move = ev => {
+    y = ev.clientY;
+    if (!moved) {
+      if (Math.abs(y - y0) < 4) return;
+      moved = held = true; emit('hover', { stop: li.dataset.id }); grab = y0 - badge.getBoundingClientRect().top;
+      flip(others, () => { document.body.classList.add('sorting'); li.classList.add('dragging'); });
+      raf = requestAnimationFrame(scroll);
+    }
+    sort();
+  };
+  const end = (keep = true) => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', drop); removeEventListener('keydown', key, true);
+    cancelAnimationFrame(raf);
+    if (!moved) return keep && M.focusStop(find(li.dataset.id));
+    if (!keep) home.forEach(x => ol.append(x));
     held = false;
+    settle = () => {
+      li.style.transform = ''; document.body.classList.remove('sorting');
+      li.classList.replace('dragging', 'landing'); setTimeout(() => li.classList.remove('landing'), 300);
+    };
     const order = $$('.stop', ol).map(x => x.dataset.id);
     if (order.length !== S.stops.length || order.every((id, i) => S.stops[i].id === id)) return renderStops();
     change(() => S.stops.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)));
   };
-  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  const up = () => end(), drop = () => end(false), key = ev => { if (ev.key === 'Escape' && moved) { ev.preventDefault(); ev.stopPropagation(); end(false); } };
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', drop); addEventListener('keydown', key, true);
 }
 
 /* ---- adding ---- */
@@ -134,21 +220,25 @@ export function addFromMap(lng, lat) {
 }
 
 function initSearch() {
-  const input = $('#search'), ul = $('#results'); let items = [], at = -1, ctl = null;
-  const show = html => { ul.innerHTML = html; ul.hidden = !html; input.setAttribute('aria-expanded', String(!!html)); };
+  const input = $('#search'), ul = $('#results'), box = input.parentNode; let items = [], at = -1, ctl = null, wait = 0;
+  const show = html => { if (html) ul.innerHTML = html; ul.hidden = !html; input.setAttribute('aria-expanded', String(!!html)); };
+  const busy = on => { clearTimeout(wait); if (on) wait = setTimeout(() => box.classList.add('waiting'), 160); else box.classList.remove('waiting'); };
+  const mark = name => { const q = input.value.trim(), i = name.toLowerCase().indexOf(q.toLowerCase()); return i < 0 || !q ? esc(name) : `${esc(name.slice(0, i))}<mark>${esc(name.slice(i, i + q.length))}</mark>${esc(name.slice(i + q.length))}`; };
+  const point = i => { at = i; $$('li', ul).forEach((li, k) => li.classList.toggle('on', k === i)); };
   const info = key => show(`<li class="info">${esc(t(key))}</li>`);
   const list = found => {
     items = found; at = found.length ? 0 : -1;
-    found.length ? show(found.map((p, i) => `<li role="option" data-i="${i}" class="${i ? '' : 'on'}"><b>${esc(p.name)}</b><span>${esc(p.sub)}</span></li>`).join('')) : info('search_none');
+    found.length ? show(found.map((p, i) => `<li role="option" data-i="${i}" class="${i ? '' : 'on'}"><b>${mark(p.name)}</b><span>${esc(p.sub)}</span></li>`).join('')) : info('search_none');
   };
   const pick = i => { const p = items[i]; if (!p) return; input.value = ''; show(''); items = []; addStop({ name: p.name, lng: p.lng, lat: p.lat, auto: true }); input.focus(); };
   const live = debounce(async () => {
-    const q = input.value.trim(); ctl?.abort();
+    const q = input.value.trim(); ctl?.abort(); busy(false);
     if (q.length < 2 && !/[\u2e80-\u9fff]/.test(q)) return show('');
     if (/[\u2e80-\u9fff]/.test(q)) { items = []; return info('search_enter'); }   // autocomplete has no CJK index
-    ctl = new AbortController();
-    try { const c = M.map.getCenter(), found = await suggest(q, [c.lng, c.lat], ctl.signal); if (input.value.trim() === q) list(found); } catch (e) { if (e.name !== 'AbortError') info('search_enter'); }
-  }, 220);
+    ctl = new AbortController(); busy(true);
+    try { const c = M.map.getCenter(), found = await suggest(q, [c.lng, c.lat], ctl.signal); if (input.value.trim() === q) list(found); } catch (e) { if (e.name === 'AbortError') return; info('search_enter'); }
+    busy(false);
+  }, 160);
   const { suggest } = places;
   input.oninput = () => { items = []; live(); };
   input.onkeydown = async e => {
@@ -156,15 +246,18 @@ function initSearch() {
     if (e.isComposing) return;
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length) {
       e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-      $$('li', ul).forEach((li, i) => { li.classList.toggle('on', i === at); if (i === at) li.scrollIntoView({ block: 'nearest' }); });
-    } else if (e.key === 'Escape') { show(''); input.blur(); }
+      point(at); ul.children[at].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Escape') { if (input.value) { input.value = ''; items = []; ctl?.abort(); busy(false); show(''); } else input.blur(); }
     else if (e.key === 'Enter' && input.value.trim()) {
       if (items.length) return pick(at);
-      ctl?.abort();
+      ctl?.abort(); busy(true);
       try { list(await places.searchFull(input.value.trim())); } catch { info('search_fail'); }
+      busy(false);
     }
   };
   ul.onpointerdown = e => { e.preventDefault(); const li = e.target.closest('[data-i]'); if (li) pick(+li.dataset.i); };
+  ul.onpointermove = e => { const li = e.target.closest('[data-i]'); if (li && +li.dataset.i !== at) point(+li.dataset.i); };
+  $('#search-clear').onpointerdown = e => { e.preventDefault(); input.value = ''; items = []; ctl?.abort(); busy(false); show(''); input.focus(); };
   input.onblur = () => show('');
   input.onfocus = () => { if (input.value.trim()) live(); };
 }
@@ -294,6 +387,11 @@ export function initTripPanel() {
     const f = e.target.dataset.f, id = e.target.closest('.stop')?.dataset.id; if (!f || !id) return;
     change(() => { find(id)[f] = e.target.value; }, { key: f + id });
   };
+  // a stop under the pointer lights up here, on the map and in the film strip
+  const under = e => { const li = e.target.closest?.('.stop'); return !li ? null : e.target.closest('.leg') ? { leg: li.dataset.id } : { stop: li.dataset.id }; };
+  ol.onpointerover = e => { if (e.pointerType === 'mouse' && !held) emit('hover', under(e)); };
+  ol.onpointerleave = () => emit('hover', null);
+  on('hover', h => { for (const li of $$('.stop', ol)) li.classList.toggle('lit', !!h?.far && h.stop === li.dataset.id); });
   on('pin', id => { open = id; emit('tab', 'trip'); renderStops(); $(`.stop[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
   on('moved', nameFromMap);
 

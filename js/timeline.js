@@ -130,6 +130,10 @@ export function buildTimeline({ stops, legs, settings, visited = [], elev = [] }
     countries: visited.map(c => ({ ...c, at: reachedAt[c.stop] })), stats: settings.stats, titled,
   };
 }
+// points along the route just before and just after a stop
+export function nearRoute(tl, stop) {
+  return [stop - 1, stop].filter(i => tl.trail.legs[i]).flatMap(i => legCoords(tl.trail, i));
+}
 const legCoords = (trail, i) => {
   const { f0, f1 } = trail.legs[i], out = [];
   for (let k = 0; k <= 60; k++) out.push(trailPoint(trail, f0 + (f1 - f0) * k / 60));

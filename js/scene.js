@@ -102,12 +102,22 @@ export function drawSpace(ctx, W, H, s, settings, lng) {
 /* ---- pins and names ---- */
 // Names sit on whichever side stays clear of the other stops, decided once
 // from the overview so they never hop about mid-shot.
-export function labelSides(tl, project) {
-  const pts = tl.stops.map(st => project(st.lng, st.lat));
+// They also keep off the route: `routes` holds, per stop, its screen position
+// as seen while the film is there, and the points of the route around it.
+export function labelSides(tl, pts, routes = []) {
   return pts.map(([x, y], i) => {
     let left = 0, right = 0;
+    for (const [u, v] of routes[i]?.near || []) { const dx = u - routes[i].at[0]; if (Math.abs(v - routes[i].at[1]) < 12 && Math.abs(dx) > 8 && Math.abs(dx) < 110) dx > 0 ? right += 0.006 : left += 0.006; }
     pts.forEach(([u, v], j) => { if (j !== i && Math.abs(v - y) < 34 && Math.hypot(u - x, v - y) > 3) { if (u > x && u - x < 170) right += 1 / (u - x); if (u < x && x - u < 170) left += 1 / (x - u); } });
     return right > left ? 'left' : 'right';
+  });
+}
+// The space each pin and its name will take: [lng, lat, left, right], in stage pixels.
+export function labelBoxes(tl, sides, settings) {
+  const ctx = new OffscreenCanvas(1, 1).getContext('2d'); ctx.font = FACES[settings.typeface].text(14, 600);
+  return tl.stops.map((st, i) => {
+    const w = settings.labels ? 18 + ctx.measureText(ellipsize(ctx, st.name.split(',')[0], 190)).width : 0;
+    return [st.lng, st.lat, sides[i] === 'left' && w ? -w : -10, sides[i] === 'left' || !w ? 10 : w];
   });
 }
 function drawPins(ctx, tl, f, env, face, alpha) {
@@ -129,7 +139,7 @@ function drawPins(ctx, tl, f, env, face, alpha) {
     if (!settings.labels || (f.place && f.place.stop === i && f.place.a > 0.4 && !f.stats)) continue;
     const fs = 14 * s;
     ctx.font = face.text(fs, 600);
-    const text = ellipsize(ctx, st.name.split(',')[0], 190 * s), w = ctx.measureText(text).width, gap = 14 * s;
+    const text = ellipsize(ctx, st.name.split(',')[0], 190 * s), w = ctx.measureText(text).width, gap = 14 * s + makeWay(f, env, x, y) * 13 * s;
     let side = env.sides?.[i] || 'right';
     if (side === 'right' && x + gap + w > W - 8 * s) side = 'left'; else if (side === 'left' && x - gap - w < 8 * s) side = 'right';
     const lx = side === 'right' ? x + gap : x - gap - w, box = [lx - 3 * s, y - fs * 0.8, lx + w + 3 * s, y + fs * 0.8];
@@ -140,6 +150,12 @@ function drawPins(ctx, tl, f, env, face, alpha) {
     ctx.fillStyle = T.ink; ctx.fillText(text, lx, y + fs * 0.35);
   }
   ctx.globalAlpha = 1;
+}
+// a name steps aside while the vehicle stands on its pin
+function makeWay(f, env, x, y) {
+  if (!f.vehicle) return 0;
+  const [vx, vy] = env.project(f.vehicle.at[0], f.vehicle.at[1]), k = clamp(1.35 - Math.hypot(vx - x, vy - y) / (26 * env.s), 0, 1);
+  return k * k * (3 - 2 * k) * (f.vehicle.fade ?? 1);
 }
 function drawPulse(ctx, f, env, tl) {
   const st = tl.stops[f.pulse.stop]; if (env.occluded(st.lng, st.lat)) return;

@@ -53,6 +53,7 @@
 - Twelve map styles: satellite, six drawn for TripTrail (Paper, Sage, Terracotta, Lagoon, Midnight, Eclipse) and five classics.
 - Four cameras: **Follow**, **Tilt**, **Chase** from behind the vehicle, and **Overview**.
 - 3D terrain, a globe among the stars, and visited countries that light up as you arrive.
+- Stop names keep clear of the route, and the map's own labels make room for them.
 - Three typefaces, any accent color, title card, captions, distance counter and a closing card with your totals.
 
 **Photos, notes and music**
@@ -64,6 +65,7 @@
 - 720p, 1080p or 4K at 30 or 60 fps, in 16:9, 9:16, 1:1 or 4:5, as MP4 or WebM.
 
 **Yours to keep**
+- Change colors, lettering, camera or frame while the film plays; it does not stop.
 - A library of trips saved on your device, with undo and redo for everything.
 - Share a trip as a link. The whole trip (without photos and music) is inside the link itself; nothing is uploaded.
 - Save a trip as a file, photos included, and open it anywhere.
@@ -127,7 +129,7 @@ The stage has a fixed size for each aspect ratio and is only scaled to fit the w
 | `scene.js`, `text.js`, `icons.js` | Everything drawn over the map |
 | `player.js`, `exporter.js`, `audio.js` | Playback, offline rendering, soundtracks |
 | `importers.js`, `photos.js`, `places.js` | Photo locations, GPX and KML, place search |
-| `main.js`, `trip-panel.js`, `controls.js`, `dock.js`, `menu.js` | The studio around it |
+| `main.js`, `trip-panel.js`, `controls.js`, `dock.js`, `menu.js`, `color.js`, `motion.js` | The studio around it, and how it moves |
 
 ## Free data and tools
 
