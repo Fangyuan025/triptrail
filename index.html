@@ -2,268 +2,208 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>TripTrail — Travel Map Animations</title>
-<meta name="description" content="Turn any trip into a cinematic animated map video, right in your browser." />
-<meta name="theme-color" content="#0a0c0f" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>TripTrail · Travel map films, free and in your browser</title>
+<meta name="description" content="Turn any trip into a cinematic animated map video. Real roads and sea lanes, 3D terrain, photos and music, exported up to 4K. Free, no watermark, no account." />
+<meta name="theme-color" content="#0d0f10" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="TripTrail · Travel map films" />
+<meta property="og:description" content="Turn any trip into a cinematic animated map video. Free, no watermark, no account." />
+<meta property="og:url" content="https://travel-map-animator.vercel.app/" />
+<meta property="og:image" content="https://travel-map-animator.vercel.app/assets/og.jpg" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="apple-touch-icon" href="assets/icon-192.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23ff5a3c'/%3E%3Ccircle cx='7' cy='17' r='2.4' fill='white'/%3E%3Ccircle cx='17' cy='7' r='2.2' fill='none' stroke='white' stroke-width='1.6'/%3E%3Cpath d='M9 15.4C13.4 13.4 10.6 10.2 15 8.2' fill='none' stroke='white' stroke-width='1.6' stroke-dasharray='2 2.2' stroke-linecap='round'/%3E%3C/svg%3E" />
-<link href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css" rel="stylesheet" />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="fonts/fonts.css" />
+<link rel="stylesheet" href="vendor/maplibre-gl.css" />
 <link rel="stylesheet" href="style.css" />
+<link rel="modulepreload" href="js/audio.js" />
+<link rel="modulepreload" href="js/controls.js" />
+<link rel="modulepreload" href="js/countries.js" />
+<link rel="modulepreload" href="js/db.js" />
+<link rel="modulepreload" href="js/dock.js" />
+<link rel="modulepreload" href="js/exporter.js" />
+<link rel="modulepreload" href="js/geo.js" />
+<link rel="modulepreload" href="js/icons.js" />
+<link rel="modulepreload" href="js/importers.js" />
+<link rel="modulepreload" href="js/main.js" />
+<link rel="modulepreload" href="js/map.js" />
+<link rel="modulepreload" href="js/menu.js" />
+<link rel="modulepreload" href="js/model.js" />
+<link rel="modulepreload" href="js/photos.js" />
+<link rel="modulepreload" href="js/places.js" />
+<link rel="modulepreload" href="js/player.js" />
+<link rel="modulepreload" href="js/routing.js" />
+<link rel="modulepreload" href="js/scene.js" />
+<link rel="modulepreload" href="js/store.js" />
+<link rel="modulepreload" href="js/strings.js" />
+<link rel="modulepreload" href="js/styles.js" />
+<link rel="modulepreload" href="js/text.js" />
+<link rel="modulepreload" href="js/timeline.js" />
+<link rel="modulepreload" href="js/trip-panel.js" />
+<link rel="modulepreload" href="js/util.js" />
+<script defer src="vendor/maplibre-gl.js"></script>
+<script type="module" src="js/main.js"></script>
 </head>
 <body>
 <div id="app">
-  <!-- ====================== SIDEBAR ====================== -->
-  <aside id="sidebar">
-    <header class="brand">
-      <div class="logo" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="20" height="20">
-          <circle cx="6.6" cy="17.4" r="2.5" fill="#fff"/>
-          <circle cx="17.4" cy="6.6" r="2.3" fill="none" stroke="#fff" stroke-width="1.7"/>
-          <path d="M8.9 15.6 C13.6 13.5 10.6 10.3 15.1 8.3" fill="none" stroke="#fff" stroke-width="1.7" stroke-dasharray="2.2 2.4" stroke-linecap="round"/>
-        </svg>
-      </div>
-      <div class="brand-text">
-        <h1>TripTrail</h1>
-        <span class="tag">Map Studio</span>
-      </div>
-      <button id="nav-close" class="nav-close" aria-label="Close panel">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 18 18 M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      </button>
-    </header>
+
+  <header id="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.6" cy="18" r="3" fill="var(--accent)"/><circle cx="18.2" cy="6" r="2.8" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8.4 16.6 C14.6 14 9.6 10 15.6 7.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-dasharray="2.1 2.6" stroke-linecap="round"/></svg>
+      <h1>TripTrail</h1>
+    </div>
+    <button class="icon-btn" id="btn-panel" data-i="panel" data-t-title="toggle_panel"></button>
+    <button id="btn-trips" class="trip-switch" aria-haspopup="listbox" aria-expanded="false">
+      <span id="trip-name"></span><span id="save-state" role="status"></span><i data-i="chev"></i>
+    </button>
+    <span class="grow"></span>
+    <button class="icon-btn" id="btn-undo" data-i="undo" data-t-title="undo"></button>
+    <button class="icon-btn" id="btn-redo" data-i="redo" data-t-title="redo"></button>
+    <button class="icon-btn wide-only" id="btn-help" data-i="help" data-t-title="help"></button>
+    <button class="btn" id="btn-share"><i data-i="link"></i><span data-t="share"></span></button>
+    <button class="btn primary" id="btn-export"><i data-i="download"></i><span data-t="export_video"></span></button>
+  </header>
+
+  <aside id="panel">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="trip" data-t="tab_trip"></button>
+      <button role="tab" data-tab="look" data-t="tab_look"></button>
+      <button role="tab" data-tab="video" data-t="tab_video"></button>
+    </div>
 
     <div class="scroll">
-      <!-- Story -->
-      <details class="sec" open>
-        <summary><span class="sec-title">Story</span><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></summary>
-        <div class="sec-body">
-          <label class="field">
-            <span class="lbl">Title</span>
-            <input id="inp-title" type="text" placeholder="My European Adventure" value="My European Adventure" />
-          </label>
-          <label class="field">
-            <span class="lbl">Subtitle</span>
-            <input id="inp-subtitle" type="text" placeholder="Spring 2026 · 5 cities" value="Spring 2026 · 5 cities" />
-          </label>
+      <!-- Trip -->
+      <section data-pane="trip" role="tabpanel">
+        <div class="heading-fields">
+          <textarea id="title" rows="1" maxlength="120" data-t-ph="title_ph" spellcheck="false"></textarea>
+          <input id="subtitle" maxlength="120" data-t-ph="subtitle_ph" spellcheck="false" autocomplete="off" />
         </div>
-      </details>
 
-      <!-- Itinerary -->
-      <details class="sec" open>
-        <summary><span class="sec-title">Itinerary</span><span id="stop-count" class="pill">0</span><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></summary>
-        <div class="sec-body">
-          <div class="search">
-            <div class="search-field">
-              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16 20 20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-              <input id="inp-search" type="text" placeholder="Search a city, e.g. Tokyo" autocomplete="off" />
-            </div>
-            <button id="btn-add" class="btn btn-accent">Add</button>
-            <div id="search-results" class="results hidden"></div>
-          </div>
-          <p class="hint">Or click the map to drop a stop. Drag a number to reorder, click a name to rename.</p>
-          <ol id="stops" class="stops"></ol>
-          <div class="sec-foot">
-            <button id="btn-clear" class="link-btn">Clear all</button>
-          </div>
+        <div class="search">
+          <i data-i="search"></i>
+          <input id="search" data-t-ph="search_ph" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="results" />
+          <ul id="results" role="listbox" hidden></ul>
         </div>
-      </details>
 
-      <!-- Route tools -->
-      <details class="sec">
-        <summary><span class="sec-title">Build &amp; share</span><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></summary>
-        <div class="sec-body">
-          <label class="field">
-            <span class="lbl">Describe your trip <em>replaces current stops</em></span>
-            <textarea id="inp-trip" rows="3" placeholder="Lisbon to Madrid by train, then Barcelona by car&#10;or: 东京 → 大阪 by train → 京都"></textarea>
-          </label>
-          <button id="btn-build" class="btn btn-accent btn-block">
-            <svg class="ic" viewBox="0 0 24 24"><path d="M12 3 13.8 9.2 20 11 13.8 12.8 12 19 10.2 12.8 4 11 10.2 9.2 Z" fill="currentColor"/><path d="M18.5 3.2 19.2 5.5 21.5 6.2 19.2 6.9 18.5 9.2 17.8 6.9 15.5 6.2 17.8 5.5 Z" fill="currentColor"/></svg>
-            Build from text
-          </button>
-          <div class="divider"><span>Trip file</span></div>
-          <div class="btnrow">
-            <button id="btn-import" class="btn btn-ghost">
-              <svg class="ic" viewBox="0 0 24 24"><path d="M12 15 V4 M7.5 8.5 12 4 16.5 8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 14 V18.5 C5 19.3 5.7 20 6.5 20 H17.5 C18.3 20 19 19.3 19 18.5 V14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-              Import
-            </button>
-            <button id="btn-export" class="btn btn-ghost">
-              <svg class="ic" viewBox="0 0 24 24"><path d="M12 4 V15 M7.5 10.5 12 15 16.5 10.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 14 V18.5 C5 19.3 5.7 20 6.5 20 H17.5 C18.3 20 19 19.3 19 18.5 V14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-              Export
-            </button>
-          </div>
-          <p class="hint">Import GPX, KML or GeoJSON. Export saves stops, notes, photos and look as GeoJSON you can re-import.</p>
+        <ol id="stops"></ol>
+        <div id="stops-empty" hidden><strong data-t="empty_t"></strong><span data-t="empty_b"></span></div>
+        <div class="row-actions" id="stops-foot">
+          <button class="link-btn" id="btn-return"><i data-i="loop"></i><span data-t="return_start"></span></button>
+          <button class="link-btn quiet" id="btn-clear" data-t="clear_all"></button>
         </div>
-      </details>
+
+        <h2 data-t="start_with"></h2>
+        <div class="starters">
+          <button id="start-photos"><i data-i="images"></i><b data-t="from_photos"></b><span data-t="from_photos_s"></span></button>
+          <button id="start-text"><i data-i="text"></i><b data-t="from_text"></b><span data-t="from_text_s"></span></button>
+          <button id="start-file"><i data-i="file"></i><b data-t="from_file"></b><span data-t="from_file_s"></span></button>
+        </div>
+        <form id="text-form" hidden>
+          <textarea id="trip-text" rows="3" data-t-ph="text_ph"></textarea>
+          <button class="btn" type="submit" data-t="build"></button>
+        </form>
+        <button class="link-btn" id="btn-save-file"><i data-i="download"></i><span data-t="export_file"></span></button>
+        <p class="hint" data-t="stop_hint"></p>
+      </section>
 
       <!-- Look -->
-      <details class="sec" open>
-        <summary><span class="sec-title">Look</span><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></summary>
-        <div class="sec-body">
-          <div class="field">
-            <span class="lbl">Map style</span>
-            <select id="sel-style">
-              <option value="satellite">Satellite — real imagery</option>
-              <option value="https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json">Voyager — colorful</option>
-              <option value="https://tiles.versatiles.org/assets/styles/eclipse/style.json">Eclipse — dark &amp; colorful</option>
-              <option value="https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json">Dark Matter — minimal dark</option>
-              <option value="https://tiles.openfreemap.org/styles/liberty">Liberty — classic color</option>
-              <option value="https://tiles.openfreemap.org/styles/fiord">Fiord — deep blue</option>
-              <option value="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json">Positron — light minimal</option>
-            </select>
-          </div>
+      <section data-pane="look" role="tabpanel" hidden>
+        <h2 data-t="map_style"></h2>
+        <div id="styles" class="styles" role="radiogroup"></div>
 
-          <div class="field">
-            <span class="lbl">Frame</span>
-            <select id="sel-aspect" class="sr-only" tabindex="-1" aria-hidden="true">
-              <option value="16:9">16:9</option>
-              <option value="9:16">9:16</option>
-              <option value="1:1">1:1</option>
-              <option value="4:5">4:5</option>
-            </select>
-            <div class="seg seg-aspect" data-for="sel-aspect" role="radiogroup" aria-label="Aspect ratio">
-              <button type="button" data-value="16:9" title="YouTube / landscape"><i style="--w:18px;--h:10px"></i>16:9</button>
-              <button type="button" data-value="9:16" title="Reels / TikTok / Shorts"><i style="--w:9px;--h:16px"></i>9:16</button>
-              <button type="button" data-value="1:1" title="Square"><i style="--w:13px;--h:13px"></i>1:1</button>
-              <button type="button" data-value="4:5" title="Instagram portrait"><i style="--w:11px;--h:14px"></i>4:5</button>
-            </div>
-          </div>
+        <h2 data-t="camera"></h2>
+        <div class="cams" data-seg="camera"></div>
 
-          <div class="field">
-            <span class="lbl">Accent</span>
-            <div class="swatches" role="radiogroup" aria-label="Accent color">
-              <button type="button" data-color="#ff5a3c" style="--c:#ff5a3c" title="Ember"></button>
-              <button type="button" data-color="#ffb020" style="--c:#ffb020" title="Amber"></button>
-              <button type="button" data-color="#2dd4a3" style="--c:#2dd4a3" title="Mint"></button>
-              <button type="button" data-color="#3b9eff" style="--c:#3b9eff" title="Sky"></button>
-              <button type="button" data-color="#8b5cf6" style="--c:#8b5cf6" title="Violet"></button>
-              <button type="button" data-color="#ff4d8d" style="--c:#ff4d8d" title="Rose"></button>
-              <label class="swatch-custom" title="Custom color">
-                <input id="inp-accent" type="color" value="#ff5a3c" />
-              </label>
-            </div>
-          </div>
-
-          <div class="switches">
-            <label class="switch-row"><span>Globe view</span><input id="chk-globe" type="checkbox" class="switch" /></label>
-            <label class="switch-row"><span>3D tilt</span><input id="chk-pitch" type="checkbox" class="switch" /></label>
-            <label class="switch-row"><span>City labels</span><input id="chk-labels" type="checkbox" class="switch" checked /></label>
-            <label class="switch-row"><span>Real routes <em>roads &amp; sea lanes</em></span><input id="chk-roads" type="checkbox" class="switch" checked /></label>
-            <label class="switch-row"><span>Route glow</span><input id="chk-glow" type="checkbox" class="switch" checked /></label>
-          </div>
-
-          <label class="field">
-            <span class="lbl">Pace <em id="pace-val" class="val">Normal</em></span>
-            <input id="rng-pace" type="range" min="0.4" max="2.2" step="0.1" value="1" />
-            <span class="range-ends"><span>Cinematic</span><span>Snappy</span></span>
-          </label>
+        <div class="switches">
+          <label><span data-t="globe"></span><input type="checkbox" data-set="globe" /></label>
+          <label><span data-t="terrain"></span><input type="checkbox" data-set="terrain" /></label>
+          <label><span data-t="real_routes"></span><input type="checkbox" data-set="roads" /></label>
+          <label><span data-t="map_labels"></span><input type="checkbox" data-set="mapLabels" /></label>
         </div>
-      </details>
 
-      <!-- Export -->
-      <details class="sec" open>
-        <summary><span class="sec-title">Video</span><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></summary>
-        <div class="sec-body">
-          <div class="row2">
-            <div class="field">
-              <span class="lbl">Format</span>
-              <select id="sel-format" class="sr-only" tabindex="-1" aria-hidden="true">
-                <option value="mp4">MP4</option>
-                <option value="webm">WebM</option>
-              </select>
-              <div class="seg" data-for="sel-format" role="radiogroup" aria-label="Format">
-                <button type="button" data-value="mp4">MP4</button>
-                <button type="button" data-value="webm">WebM</button>
-              </div>
-            </div>
-            <div class="field">
-              <span class="lbl">Quality</span>
-              <select id="sel-quality" class="sr-only" tabindex="-1" aria-hidden="true">
-                <option value="1">30 fps</option>
-                <option value="2">60 fps</option>
-              </select>
-              <div class="seg" data-for="sel-quality" role="radiogroup" aria-label="Quality">
-                <button type="button" data-value="1" title="Standard · 30 fps">30 fps</button>
-                <button type="button" data-value="2" title="High · 2× · 60 fps">60 fps</button>
-              </div>
-            </div>
-          </div>
-          <div class="field">
-            <span class="lbl">Music <em id="music-name">none</em></span>
-            <div class="btnrow">
-              <button id="btn-music" class="btn btn-ghost">
-                <svg class="ic" viewBox="0 0 24 24"><path d="M9 17.2 V6.2 L19 4 v11.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.8" cy="17.4" r="2.3" fill="currentColor"/><circle cx="16.8" cy="15.4" r="2.3" fill="currentColor"/></svg>
-                Add music
-              </button>
-              <button id="btn-music-clear" class="btn btn-ghost hidden">
-                <svg class="ic" viewBox="0 0 24 24"><path d="M7 7 17 17 M17 7 7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-                Remove
-              </button>
-            </div>
-          </div>
-          <label class="field">
-            <span class="lbl">Watermark <em>optional</em></span>
-            <input id="inp-watermark" type="text" placeholder="@yourhandle" />
-          </label>
+        <h2 data-t="lettering"></h2>
+        <div class="faces" data-seg="typeface"></div>
+
+        <h2 data-t="accent"></h2>
+        <div class="swatches" id="swatches"></div>
+
+        <h2 data-t="on_screen"></h2>
+        <div class="switches">
+          <label><span data-t="labels"></span><input type="checkbox" data-set="labels" /></label>
+          <label><span data-t="counter"></span><input type="checkbox" data-set="counter" /></label>
+          <label><span data-t="countries"></span><input type="checkbox" data-set="countries" /></label>
+          <label><span data-t="stats"></span><input type="checkbox" data-set="stats" /></label>
+          <label><span data-t="glow"></span><input type="checkbox" data-set="glow" /></label>
         </div>
-      </details>
+        <div class="field"><span data-t="units"></span><div class="seg" data-seg="units"></div></div>
+      </section>
+
+      <!-- Video -->
+      <section data-pane="video" role="tabpanel" hidden>
+        <h2 data-t="frame"></h2>
+        <div class="frames" data-seg="aspect"></div>
+
+        <h2 data-t="pace"></h2>
+        <div class="slider"><input type="range" id="pace" min="0.5" max="1.8" step="0.05" /><div><span data-t="pace_slow"></span><span data-t="pace_fast"></span></div></div>
+
+        <h2 data-t="soundtrack"></h2>
+        <div id="tracks" class="tracks" role="radiogroup"></div>
+        <div class="slider" id="volume-row"><label for="volume" data-t="volume"></label><input type="range" id="volume" min="0" max="1" step="0.02" /></div>
+        <p class="hint" data-t="music_note"></p>
+
+        <h2 data-t="output"></h2>
+        <div class="field"><span data-t="resolution"></span><div class="seg" data-seg="res"></div></div>
+        <div class="field"><span data-t="fps"></span><div class="seg" data-seg="fps"></div></div>
+        <div class="field"><span data-t="format"></span><div class="seg" data-seg="format"></div></div>
+        <div class="field"><label for="watermark" data-t="handle"></label><input id="watermark" maxlength="60" data-t-ph="optional" spellcheck="false" autocomplete="off" /></div>
+        <button class="btn primary big" id="btn-export-2"><i data-i="download"></i><span data-t="export_video"></span></button>
+        <p class="hint num" id="estimate"></p>
+      </section>
     </div>
-
-    <footer class="side-foot">
-      <span id="save-state" class="save-state">Autosave on</span>
-      <span class="credits">© OpenStreetMap · Esri · CARTO</span>
-    </footer>
   </aside>
 
-  <!-- ====================== STAGE ====================== -->
-  <main id="stage">
-    <div id="stage-inner">
-      <div id="mapbox">
-        <div id="map"></div>
-        <canvas id="output" aria-hidden="true"></canvas>
+  <main id="work">
+    <div id="stage-area">
+      <div id="stage"><canvas id="space" width="2" height="2" aria-hidden="true"></canvas><div id="map"></div><canvas id="output" width="2" height="2" aria-hidden="true"></canvas></div>
+      <button class="btn float" id="btn-edit"><i data-i="x"></i><span data-t="back_to_edit"></span></button>
+      <div id="status" role="status" hidden><span></span></div>
+      <div id="render" hidden>
+        <div class="render-top"><strong id="render-label"></strong><span id="render-left" class="num"></span><button class="btn" id="btn-cancel" data-t="cancel"></button></div>
+        <div class="bar"><i></i></div>
       </div>
     </div>
-
-    <div id="toolbar">
-      <button id="nav-toggle" class="tbtn icon-only" aria-label="Toggle panel" title="Toggle panel">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9.5 5.5 V18.5" stroke="currentColor" stroke-width="1.7"/></svg>
-      </button>
-      <span class="tsep" aria-hidden="true"></span>
-      <button id="btn-play" class="tbtn">
-        <svg class="ic" viewBox="0 0 24 24"><path d="M8 5.5 18 12 8 18.5 Z" fill="currentColor"/></svg>
-        Preview
-      </button>
-      <button id="btn-record" class="tbtn rec">
-        <span class="rec-dot"></span>
-        Record video
-      </button>
-      <button id="btn-stop" class="tbtn" disabled>
-        <svg class="ic" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></svg>
-        Stop
-      </button>
-      <a id="btn-download" class="tbtn dl hidden" download="triptrail.mp4">
-        <svg class="ic" viewBox="0 0 24 24"><path d="M12 4 V14.5 M7.5 10.5 12 15 16.5 10.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 19 H19" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
-        <span id="dl-label">Download video</span>
-      </a>
-    </div>
-
-    <div id="loading" class="overlay hidden"><div class="loading-card"><div class="spinner"></div><span id="loading-text">Working…</span></div></div>
-    <div id="toast" class="toast hidden"></div>
+    <footer id="dock">
+      <button id="btn-play" aria-label="Play"></button>
+      <div class="time num"><b id="now">0:00.0</b><span id="total">0:00</span></div>
+      <div id="strip" tabindex="0" role="slider" data-t-title="timeline" aria-valuemin="0"><div id="cells"></div><div id="elapsed"></div><div id="head"></div><div id="names"></div></div>
+    </footer>
   </main>
-
-  <div id="menu" class="menu hidden" role="listbox"></div>
-
-  <div id="scrim"></div>
 </div>
 
-<!-- hidden file inputs -->
-<input id="file-photo" type="file" accept="image/*" class="hidden" />
-<input id="file-route" type="file" accept=".gpx,.kml,.geojson,.json" class="hidden" />
-<input id="file-music" type="file" accept="audio/*" class="hidden" />
-<audio id="music" loop class="hidden"></audio>
+<div id="menu" role="listbox" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="drop" hidden><span data-t="drop_here"></span></div>
 
-<script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script src="app.js"></script>
+<dialog id="dlg-done">
+  <div class="dlg-head"><h3 data-t="ready"></h3><button class="icon-btn" data-close data-i="x" data-t-title="close"></button></div>
+  <video id="done-video" controls playsinline loop></video>
+  <div class="dlg-foot"><span id="done-meta" class="num"></span><span class="grow"></span><button class="btn" id="done-share"><span data-t="send_to"></span></button><button class="btn primary" id="done-save"><i data-i="download"></i><span data-t="download"></span></button></div>
+</dialog>
+<dialog id="dlg-link">
+  <div class="dlg-head"><h3 data-t="link_dialog"></h3><button class="icon-btn" data-close data-i="x" data-t-title="close"></button></div>
+  <input id="link-value" readonly /><p class="hint" data-t="link_note"></p>
+</dialog>
+<dialog id="dlg-keys">
+  <div class="dlg-head"><h3 data-t="help"></h3><button class="icon-btn" data-close data-i="x" data-t-title="close"></button></div>
+  <dl id="keys"></dl>
+</dialog>
+
+<input type="file" id="file-photos" accept="image/*,.heic,.heif" multiple hidden />
+<input type="file" id="file-stop" accept="image/*" multiple hidden />
+<input type="file" id="file-trip" accept=".gpx,.kml,.geojson,.json,application/geo+json,application/json" hidden />
+<input type="file" id="file-music" accept="audio/*" hidden />
+<input type="color" id="color" hidden />
 </body>
 </html>
