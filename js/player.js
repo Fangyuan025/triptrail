@@ -56,8 +56,9 @@ export function dissolve(ms = 320) {
   requestAnimationFrame(() => requestAnimationFrame(() => lift(ms)));
 }
 function setQuality() {
-  const [w] = ASPECTS[S.settings.aspect], r = clamp((devicePixelRatio || 1) * P.scale, 0.8, 1.6) * quality;
-  M.map.setPixelRatio(r);
+  // lettering is drawn at the screen's own resolution; only the map may economise
+  const [w] = ASPECTS[S.settings.aspect], r = clamp((devicePixelRatio || 1) * P.scale, 0.8, 3);
+  M.map.setPixelRatio(Math.min(r, 2) * quality);
   size(Math.round(w * r));
 }
 export function size(W, H = Math.round(W * ASPECTS[S.settings.aspect][1] / ASPECTS[S.settings.aspect][0])) { const c = out(); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } }

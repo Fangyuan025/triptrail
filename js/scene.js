@@ -62,6 +62,10 @@ export function drawScene(ctx, tl, f, env) {
     const h = H * (tall ? 0.24 : 0.34), g = ctx.createLinearGradient(0, H - h, 0, H);
     g.addColorStop(0, T.veil(0)); g.addColorStop(1, T.veil(0.62 * foot));
     ctx.fillStyle = g; ctx.fillRect(0, H - h, W, h);
+    ctx.save(); ctx.translate(m + 150 * s, H - m - 14 * s); ctx.scale(1, 0.3);
+    const r = 330 * s, spot = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+    spot.addColorStop(0, T.veil(0.66 * foot)); spot.addColorStop(0.5, T.veil(0.5 * foot)); spot.addColorStop(1, T.veil(0));
+    ctx.fillStyle = spot; ctx.fillRect(-r, -r, r * 2, r * 2); ctx.restore();
   }
   if (settings.counter && tl.legs.length) drawCounter(ctx, f, env, face, m, 1 - Math.max(card, f.photos?.a || 0));
   if (f.caption) drawCaption(ctx, tl, f.caption, env, face, m);
@@ -193,21 +197,23 @@ function drawCaption(ctx, tl, c, env, face, m) {
   const { W, H, s, settings, tone: T } = env, leg = tl.legs[c.leg], short = n => n.split(',')[0];
   const y = H - m, rise = (1 - easeOutCubic(c.a)) * 10 * s, maxW = Math.min(W - m * 2, 460 * s);
   ctx.save(); ctx.globalAlpha = c.a; ctx.translate(0, rise);
-  const chip = 36 * s;
+  const chip = 42 * s;
   rounded(ctx, m, y - chip, chip, chip, 10 * s); ctx.fillStyle = settings.accent; ctx.fill();
-  icon(ctx, leg.mode, '#ffffff', m + chip / 2, y - chip / 2, 22 * s);
+  icon(ctx, leg.mode, '#ffffff', m + chip / 2, y - chip / 2, 26 * s);
   const x = m + chip + 13 * s, d = distance(leg.km, settings.units);
-  ctx.font = face.text(12.5 * s, 500); ctx.fillStyle = T.soft(0.76);
-  ctx.fillText(`${t('m_' + leg.mode)}  ·  ${d.n} ${d.u}`, x, y - 22 * s);
-  ctx.font = face.text(17 * s, 600); ctx.fillStyle = T.ink;
-  const room = maxW - chip - 13 * s, arrow = 24 * s, half = (room - arrow) / 2;
+  shadow(ctx, T.halo(0.6), 7 * s, 1 * s);
+  ctx.font = face.text(14 * s, 600); ctx.fillStyle = T.soft(0.9);
+  ctx.fillText(`${t('m_' + leg.mode)}  ·  ${d.n} ${d.u}`, x, y - 24 * s);
+  ctx.font = face.text(20 * s, 600); ctx.fillStyle = T.ink;
+  const room = maxW - chip - 13 * s, arrow = 27 * s, half = (room - arrow) / 2;
   const na = ctx.measureText(short(leg.from.name)).width, nb = ctx.measureText(short(leg.to.name)).width;
   const from = ellipsize(ctx, short(leg.from.name), Math.max(half, room - arrow - nb)), to = ellipsize(ctx, short(leg.to.name), Math.max(half, room - arrow - na));
   ctx.fillText(from, x, y - 2.5 * s);
-  const ax = x + ctx.measureText(from).width + 7 * s, ay = y - 8.5 * s;
-  ctx.strokeStyle = T.soft(0.65); ctx.lineWidth = 1.6 * s; ctx.lineCap = ctx.lineJoin = 'round';
+  const ax = x + ctx.measureText(from).width + 8 * s, ay = y - 9 * s;
+  ctx.strokeStyle = T.soft(0.85); ctx.lineWidth = 1.9 * s; ctx.lineCap = ctx.lineJoin = 'round';
   ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + 11 * s, ay); ctx.moveTo(ax + 7.2 * s, ay - 3.6 * s); ctx.lineTo(ax + 11 * s, ay); ctx.lineTo(ax + 7.2 * s, ay + 3.6 * s); ctx.stroke();
-  ctx.fillText(to, ax + arrow - 7 * s, y - 2.5 * s);
+  ctx.fillText(to, ax + arrow - 8 * s, y - 2.5 * s);
+  noShadow(ctx);
   // leg progress, ruled under the whole block
   const ruleY = y + 11 * s, ruleW = Math.max(chip + 13 * s + ctx.measureText(from).width + arrow + ctx.measureText(to).width, 190 * s);
   ctx.fillStyle = T.soft(0.25); ctx.fillRect(m, ruleY, ruleW, 2 * s);
@@ -224,11 +230,11 @@ function drawPlace(ctx, tl, p, env, face, m, title, busy) {
   ctx.font = face.display(fs); ctx.letterSpacing = face.track;
   const maxW = W - m * 2 - 14 * s, w0 = ctx.measureText(title(head)).width;
   if (w0 > maxW) { fs *= Math.max(0.5, maxW / w0); ctx.font = face.display(fs); }
-  const name = ellipsize(ctx, title(head), maxW), base = H - m - (sub ? 24 * s : 2 * s);
+  const name = ellipsize(ctx, title(head), maxW), base = H - m - (sub ? 27 * s : 2 * s);
   shadow(ctx, T.halo(0.45), 16 * s, 2 * s);
   ctx.fillStyle = T.ink; ctx.fillText(name, m + 14 * s, base + (1 - k) * 16 * s);
   ctx.letterSpacing = '0px';
-  if (sub) { ctx.font = face.text(15 * s, 500); ctx.fillStyle = T.soft(0.86); ctx.fillText(ellipsize(ctx, sub, maxW), m + 14 * s, H - m + (1 - k) * 10 * s); }
+  if (sub) { shadow(ctx, T.halo(0.6), 7 * s, 1 * s); ctx.font = face.text(17 * s, 600); ctx.fillStyle = T.soft(0.94); ctx.fillText(ellipsize(ctx, sub, maxW), m + 14 * s, H - m + (1 - k) * 10 * s); }
   noShadow(ctx);
   const top = base - fs * 0.74, h = (H - m + 3 * s - top) * k;
   ctx.fillStyle = settings.accent; ctx.fillRect(m, top, 4 * s, h);
@@ -244,7 +250,7 @@ function drawCounter(ctx, f, env, face, m, alpha) {
   ctx.font = face.display(34 * s * face.scale); ctx.letterSpacing = '0px'; ctx.fillStyle = T.ink; 
   ctx.fillText(d.n, m, m + 26 * s);
   const w = ctx.measureText(d.n).width;
-  ctx.font = face.text(14 * s, 600); ctx.fillStyle = T.soft(0.8); ctx.fillText(d.u, m + w + 7 * s, m + 26 * s);
+  ctx.font = face.text(16 * s, 600); ctx.fillStyle = T.soft(0.92); ctx.fillText(d.u, m + w + 7 * s, m + 26 * s);
   ctx.restore();
 }
 

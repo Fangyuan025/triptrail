@@ -54,14 +54,14 @@ function borders(c, width = 1) {
   ];
 }
 function placeNames(c, halo = 1.3) {
-  const paint = color => ({ 'text-color': color, 'text-halo-color': c.halo, 'text-halo-width': halo, 'text-halo-blur': 0.4 });
+  const paint = color => ({ 'text-color': color, 'text-halo-color': c.halo, 'text-halo-width': halo, 'text-halo-blur': 0.15 });
   return [
     { id: 'name-sea', type: 'symbol', source: 'planet', 'source-layer': 'water_name', filter: ['match', ['get', 'class'], ['ocean', 'sea'], true, false],
       layout: { 'text-field': NAME, ...font('Italic'), 'text-size': zoomed(1, 10, 6, 15), 'text-letter-spacing': 0.14, 'text-max-width': 7 }, paint: { ...paint(c.sea), 'text-halo-width': 0 } },
     { id: 'name-town', type: 'symbol', source: 'planet', 'source-layer': 'place', minzoom: 7.5, filter: ['==', ['get', 'class'], 'town'],
-      layout: { 'text-field': NAME, ...font('Regular'), 'text-size': zoomed(8, 10, 13, 15), 'text-max-width': 8, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 20] }, paint: paint(c.soft) },
+      layout: { 'text-field': NAME, ...font('Regular'), 'text-size': zoomed(8, 11.5, 13, 16), 'text-max-width': 8, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 20] }, paint: paint(c.soft) },
     { id: 'name-city', type: 'symbol', source: 'planet', 'source-layer': 'place', minzoom: 3.6, filter: ['==', ['get', 'class'], 'city'],
-      layout: { 'text-field': NAME, ...font('Regular'), 'text-size': zoomed(4, 10, 8, 14.5, 12, 19), 'text-max-width': 8, 'text-padding': 5, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 20] }, paint: paint(c.text) },
+      layout: { 'text-field': NAME, ...font('Regular'), 'text-size': zoomed(4, 11.5, 8, 15.5, 12, 20), 'text-max-width': 8, 'text-padding': 5, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 20] }, paint: paint(c.text) },
     { id: 'name-country', type: 'symbol', source: 'planet', 'source-layer': 'place', minzoom: 1.6, maxzoom: 7, filter: ['==', ['get', 'class'], 'country'],
       layout: { 'text-field': NAME, ...font('Bold'), 'text-size': ['interpolate', ['linear'], ['zoom'], 2, ['case', ['<=', ['coalesce', ['get', 'rank'], 9], 2], 11, 8.5], 6, ['case', ['<=', ['coalesce', ['get', 'rank'], 9], 2], 19, 14]],
         'text-transform': 'uppercase', 'text-letter-spacing': 0.12, 'text-max-width': 6, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 9] }, paint: { ...paint(c.soft), 'text-opacity': 0.9 } },
@@ -95,7 +95,7 @@ function atlas(id) {
 
 // Imagery with quiet borders and names on top, so the viewer knows where they are.
 function satellite() {
-  const c = { border: '#ffffff', text: '#ffffff', soft: '#eef2f3', halo: 'rgba(8,16,24,.65)', sea: '#bcd3de' };
+  const c = { border: '#ffffff', text: '#ffffff', soft: '#eef2f3', halo: 'rgba(8,16,24,.82)', sea: '#bcd3de' };
   return {
     version: 8, glyphs: GLYPHS,
     sources: { imagery: imagery(256), planet: PLANET },

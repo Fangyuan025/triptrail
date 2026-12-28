@@ -16,15 +16,46 @@ export function outputSize({ aspect, res } = S.settings) {
   const [w, h] = ASPECTS[aspect], k = res / Math.min(w, h);
   return [even(w * k), even(h * k)];
 }
-const bitrateFor = (W, H, fps) => clamp(Math.round(W * H * fps * 0.13), 5_000_000, 60_000_000);
-export const estimateMB = (ms, s = S.settings) => { const [W, H] = outputSize(s); return Math.max(1, Math.round((bitrateFor(W, H, s.fps) * 0.72 + 160_000) * ms / 8e9)); };
+/* Lettering over moving imagery is the first thing a tight bitrate smears, so
+   the encoder is asked for a constant quality and spends what each frame needs.
+   Browsers that cannot do that get a generous bitrate instead. */
+const quantizerFor = (codec, W, H) => (codec.startsWith('vp09') ? 54 : 23) + (Math.min(W, H) > 1500 ? 2 : 0);
+const bitrateFor = (W, H, fps) => clamp(Math.round(W * H * (fps > 30 ? 45 : 30) * 0.3), 10_000_000, 80_000_000);
+// bits per pixel as measured: imagery is several times busier than a drawn map
+const BUSY = { 720: 0.365, 1080: 0.32, 2160: 0.15 };
+export const estimateMB = (ms, s = S.settings) => {
+  const [W, H] = outputSize(s), bits = W * H * s.fps * BUSY[s.res] * (s.fps > 30 ? 0.88 : 1) * (s.style === 'satellite' ? 1 : 0.28) * (s.format === 'webm' ? 1.5 : 1);
+  return Math.max(1, Math.round((bits + 160_000) * ms / 8e9));
+};
 
 const VIDEO = {
   mp4: ['avc1.64002A', 'avc1.640033', 'avc1.640034', 'avc1.4D0033', 'avc1.640028', 'avc1.42E01F'],
   webm: ['vp09.00.41.08', 'vp09.00.51.08', 'vp8'],
 };
+// some drivers claim constant quality and then fail, so one frame is tried for real
+async function holdsQuality(cfg, W, H) {
+  let enc = null;
+  try {
+    if (!(await VideoEncoder.isConfigSupported(cfg)).supported) return false;
+    let bytes = 0, err = null;
+    enc = new VideoEncoder({ output: c => { bytes += c.byteLength; }, error: e => { err = e; } });
+    enc.configure(cfg);
+    const c = new OffscreenCanvas(W, H); c.getContext('2d').fillRect(0, 0, W, H);
+    const frame = new VideoFrame(c, { timestamp: 0 });
+    enc.encode(frame, { keyFrame: true, ...quality(cfg, W, H) }); frame.close();
+    await enc.flush();
+    return !err && bytes > 0;
+  } catch { return false; } finally { if (enc && enc.state !== 'closed') enc.close(); }
+}
+const quality = (cfg, W, H) => (cfg.bitrateMode === 'quantizer' ? { [cfg.codec.startsWith('vp09') ? 'vp9' : 'avc']: { quantizer: quantizerFor(cfg.codec, W, H) } } : {});
 async function pickVideo(format, W, H, fps) {
   if (typeof VideoEncoder === 'undefined') return null;
+  for (const codec of VIDEO[format].filter(c => /^(avc1|vp09)/.test(c)).slice(0, 3)) {
+    for (const hardwareAcceleration of ['prefer-hardware', 'no-preference']) {
+      const cfg = { codec, width: W, height: H, framerate: fps, bitrateMode: 'quantizer', hardwareAcceleration, latencyMode: 'quality' };
+      if (await holdsQuality(cfg, W, H)) return cfg;
+    }
+  }
   for (const codec of VIDEO[format]) {
     for (const hardwareAcceleration of ['prefer-hardware', 'no-preference']) {
       const cfg = { codec, width: W, height: H, framerate: fps, bitrate: bitrateFor(W, H, fps), hardwareAcceleration, latencyMode: 'quality' };
@@ -111,7 +142,7 @@ export async function exportVideo(progress) {
         ctx.drawImage(M.map.getCanvas(), 0, 0, W, H);
         pl.overlay(ctx, f, W, H);
         const frame = new VideoFrame(area, { timestamp: Math.round(i * us), duration: Math.round(us) });
-        enc.encode(frame, { keyFrame: i % (s.fps * 2) === 0 }); frame.close();
+        enc.encode(frame, { keyFrame: i % (s.fps * 2) === 0, ...quality(video, W, H) }); frame.close();
         while (enc.encodeQueueSize > 6 && !err) await nap(3);
         if (i % 4 === 0) {
           const el = performance.now() - t0, p = (i + 1) / total;
